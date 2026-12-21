@@ -1,4 +1,129 @@
-@model IReadOnlyList<EduFlow.Web.Models.ReviewApplicationListItemViewModel>
-@{ ViewData["Title"] = "Application queue"; }
-<h1>Application queue</h1>
-@if (Model.Count == 0) { <div class="alert alert-info">There are no applications in this queue.</div> } else { <div class="table-responsive"><table class="table"><thead><tr><th>Reference</th><th>Course</th><th>Created</th><th>Status</th><th></th></tr></thead><tbody>@foreach (var a in Model) { <tr><td>@a.Reference</td><td>@a.CourseCode — @a.CourseName</td><td>@a.CreatedUtc.ToLocalTime().ToString("g")</td><td><span class="status-badge status-@a.Status.ToString().ToLowerInvariant()">@a.Status</span></td><td><a class="btn btn-sm btn-outline-primary" asp-action="Details" asp-route-id="@a.ApplicationId">Open</a></td></tr> }</tbody></table></div> }
+@model EduFlow.Web.Models.AdmissionsQueueViewModel
+@using EduFlow.Application.Domain
+@{
+    ViewData["Title"] = "Application queue";
+    var firstResult = Model.TotalCount == 0 ? 0 : ((Model.Page - 1) * Model.PageSize) + 1;
+    var lastResult = Math.Min(Model.Page * Model.PageSize, Model.TotalCount);
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="eyebrow mb-2">Admissions workspace</p>
+        <h1 class="mb-1">Application queue</h1>
+        <p class="text-muted mb-0">Search and review applications with the filters that matter.</p>
+    </div>
+    <span class="badge text-bg-secondary">@Model.TotalCount result@(Model.TotalCount == 1 ? "" : "s")</span>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <form method="get" asp-action="Index" class="row g-3">
+            <div class="col-12 col-lg-4">
+                <label class="form-label" for="search">Search</label>
+                <input class="form-control" id="search" name="search" value="@Model.Search" placeholder="Reference, student, email or course" />
+            </div>
+            <div class="col-6 col-lg-2">
+                <label class="form-label" for="status">Status</label>
+                <select class="form-select" id="status" name="status">
+                    <option value="">All statuses</option>
+                    @foreach (var status in Enum.GetValues<AdmissionStatus>())
+                    {
+                        <option value="@status" selected="@(Model.Status == status ? "selected" : null)">@status</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label class="form-label" for="courseId">Course</label>
+                <select class="form-select" id="courseId" name="courseId">
+                    <option value="">All courses</option>
+                    @foreach (var course in Model.Courses)
+                    {
+                        <option value="@course.CourseId" selected="@(Model.CourseId == course.CourseId ? "selected" : null)">@course.Code — @course.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-6 col-lg-1">
+                <label class="form-label" for="submittedFrom">From</label>
+                <input class="form-control" type="date" id="submittedFrom" name="submittedFrom" value="@(Model.SubmittedFrom?.ToString("yyyy-MM-dd"))" />
+            </div>
+            <div class="col-6 col-lg-1">
+                <label class="form-label" for="submittedTo">To</label>
+                <input class="form-control" type="date" id="submittedTo" name="submittedTo" value="@(Model.SubmittedTo?.ToString("yyyy-MM-dd"))" />
+            </div>
+            <div class="col-6 col-lg-1">
+                <label class="form-label" for="pageSize">Page size</label>
+                <select class="form-select" id="pageSize" name="pageSize">
+                    @foreach (var size in Model.AllowedPageSizes)
+                    {
+                        <option value="@size" selected="@(Model.PageSize == size ? "selected" : null)">@size</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-lg-4">
+                <label class="form-label" for="sortBy">Sort by</label>
+                <div class="input-group">
+                    <select class="form-select" id="sortBy" name="sortBy">
+                        <option value="submissionDate" selected="@(Model.SortBy == "submissionDate" ? "selected" : null)">Submission date</option>
+                        <option value="reference" selected="@(Model.SortBy == "reference" ? "selected" : null)">Application reference</option>
+                        <option value="student" selected="@(Model.SortBy == "student" ? "selected" : null)">Student name</option>
+                        <option value="course" selected="@(Model.SortBy == "course" ? "selected" : null)">Course name</option>
+                        <option value="status" selected="@(Model.SortBy == "status" ? "selected" : null)">Status</option>
+                    </select>
+                    <select class="form-select" name="sortDescending" aria-label="Sort direction">
+                        <option value="false" selected="@(!Model.SortDescending ? "selected" : null)">Ascending</option>
+                        <option value="true" selected="@(Model.SortDescending ? "selected" : null)">Descending</option>
+                    </select>
+                </div>
+            </div>
+            <input type="hidden" name="page" value="1" />
+            <div class="col-12 d-flex flex-wrap gap-2 align-items-end">
+                <button class="btn btn-primary" type="submit">Apply filters</button>
+                <a class="btn btn-outline-secondary" asp-action="Index">Clear filters</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+@if (Model.TotalCount == 0)
+{
+    <div class="alert alert-info">No applications match the selected filters.</div>
+}
+else
+{
+    <p class="text-muted small">Showing @firstResult–@lastResult of @Model.TotalCount applications.</p>
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr><th>Reference</th><th>Student</th><th>Course</th><th>Submitted</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr>
+            </thead>
+            <tbody>
+            @foreach (var application in Model.Applications)
+            {
+                <tr>
+                    <td>@application.Reference</td>
+                    <td><div>@application.StudentName</div><small class="text-muted">@application.StudentEmail</small></td>
+                    <td>@application.CourseCode — @application.CourseName</td>
+                    <td>@(application.SubmittedUtc?.ToLocalTime().ToString("g") ?? "Not submitted")</td>
+                    <td><span class="status-badge status-@application.Status.ToString().ToLowerInvariant()">@application.Status</span></td>
+                    <td><a class="btn btn-sm btn-outline-primary" asp-action="Details" asp-route-id="@application.ApplicationId">Open</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model.TotalPages > 1)
+    {
+        <nav aria-label="Application queue pages">
+            <ul class="pagination">
+                <li class="page-item @(Model.Page <= 1 ? "disabled" : "")">
+                    <a class="page-link" asp-action="Index" asp-route-search="@Model.Search" asp-route-status="@Model.Status" asp-route-courseId="@Model.CourseId" asp-route-submittedFrom="@Model.SubmittedFrom?.ToString("yyyy-MM-dd")" asp-route-submittedTo="@Model.SubmittedTo?.ToString("yyyy-MM-dd")" asp-route-sortBy="@Model.SortBy" asp-route-sortDescending="@Model.SortDescending" asp-route-page="@(Model.Page - 1)" asp-route-pageSize="@Model.PageSize">Previous</a>
+                </li>
+                <li class="page-item active"><span class="page-link">Page @Model.Page of @Model.TotalPages</span></li>
+                <li class="page-item @(Model.Page >= Model.TotalPages ? "disabled" : "")">
+                    <a class="page-link" asp-action="Index" asp-route-search="@Model.Search" asp-route-status="@Model.Status" asp-route-courseId="@Model.CourseId" asp-route-submittedFrom="@Model.SubmittedFrom?.ToString("yyyy-MM-dd")" asp-route-submittedTo="@Model.SubmittedTo?.ToString("yyyy-MM-dd")" asp-route-sortBy="@Model.SortBy" asp-route-sortDescending="@Model.SortDescending" asp-route-page="@(Model.Page + 1)" asp-route-pageSize="@Model.PageSize">Next</a>
+                </li>
+            </ul>
+        </nav>
+    }
+}

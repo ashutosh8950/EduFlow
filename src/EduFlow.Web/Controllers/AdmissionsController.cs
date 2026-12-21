@@ -10,11 +10,48 @@ namespace EduFlow.Web.Controllers;
 public sealed class AdmissionsController(IAdmissionApplicationService admissionService) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(
+        string? search,
+        AdmissionStatus? status,
+        int? courseId,
+        DateTime? submittedFrom,
+        DateTime? submittedTo,
+        string sortBy = "submissionDate",
+        bool sortDescending = true,
+        int page = 1,
+        int pageSize = AdmissionApplicationSearchQuery.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
         var allStatuses = User.IsInRole(RoleNames.Administrator);
-        var applications = await admissionService.GetReviewQueueAsync(allStatuses, cancellationToken);
-        return View(applications.Select(ToListItem).ToArray());
+        var query = new AdmissionApplicationSearchQuery(
+            search,
+            status,
+            courseId,
+            ToUtcStart(submittedFrom),
+            ToUtcEnd(submittedTo),
+            sortBy,
+            sortDescending,
+            page,
+            pageSize).Normalize();
+        var results = await admissionService.GetReviewQueueAsync(allStatuses, query, cancellationToken);
+        var courses = await admissionService.GetApplicationCourseOptionsAsync(cancellationToken);
+        var model = new AdmissionsQueueViewModel
+        {
+            Applications = results.Items.Select(ToListItem).ToArray(),
+            Courses = courses.Select(course => new AdmissionCourseFilterViewModel(course.CourseId, course.Code, course.Name)).ToArray(),
+            Search = query.Search,
+            Status = query.Status,
+            CourseId = query.CourseId,
+            SubmittedFrom = submittedFrom,
+            SubmittedTo = submittedTo,
+            SortBy = query.SortBy,
+            SortDescending = query.SortDescending,
+            Page = results.Page,
+            PageSize = results.PageSize,
+            TotalCount = results.TotalCount,
+            TotalPages = results.TotalPages
+        };
+        return View(model);
     }
 
     [HttpGet]
@@ -51,8 +88,16 @@ public sealed class AdmissionsController(IAdmissionApplicationService admissionS
         return RedirectToAction(nameof(Details), new { id = model.ApplicationId });
     }
 
-    private static ReviewApplicationListItemViewModel ToListItem(ReviewApplicationDto a) =>
-        new(a.ApplicationId, a.Reference, a.CourseCode, a.CourseName, a.CreatedUtc, a.SubmittedUtc, a.Status);
+    private static ReviewApplicationListItemViewModel ToListItem(ReviewApplicationListDto a) =>
+        new(a.ApplicationId, a.Reference, a.StudentName, a.StudentEmail, a.CourseCode, a.CourseName, a.CreatedUtc, a.SubmittedUtc, a.Status);
+
+    private static DateTimeOffset? ToUtcStart(DateTime? value) => value is null
+        ? null
+        : new DateTimeOffset(DateTime.SpecifyKind(value.Value.Date, DateTimeKind.Utc));
+
+    private static DateTimeOffset? ToUtcEnd(DateTime? value) => value is null
+        ? null
+        : new DateTimeOffset(DateTime.SpecifyKind(value.Value.Date.AddDays(1), DateTimeKind.Utc));
 
     private static ReviewApplicationDetailsViewModel ToDetails(ReviewApplicationDto a) =>
         new(a.ApplicationId, a.Reference, a.CourseCode, a.CourseName, a.PersonalStatement, a.CreatedUtc, a.SubmittedUtc,

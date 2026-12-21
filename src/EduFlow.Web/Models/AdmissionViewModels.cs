@@ -59,8 +59,28 @@ public sealed record StudentApplicationDetailsViewModel(
     IReadOnlyList<PublicApplicationHistoryDto> StatusHistory);
 
 public sealed record ReviewApplicationListItemViewModel(
-    long ApplicationId, string Reference, string CourseCode, string CourseName,
+    long ApplicationId, string Reference, string StudentName, string StudentEmail, string CourseCode, string CourseName,
     DateTimeOffset CreatedUtc, DateTimeOffset? SubmittedUtc, AdmissionStatus Status);
+
+public sealed record AdmissionCourseFilterViewModel(int CourseId, string Code, string Name);
+
+public sealed class AdmissionsQueueViewModel
+{
+    public IReadOnlyList<ReviewApplicationListItemViewModel> Applications { get; init; } = [];
+    public IReadOnlyList<AdmissionCourseFilterViewModel> Courses { get; init; } = [];
+    public string? Search { get; init; }
+    public AdmissionStatus? Status { get; init; }
+    public int? CourseId { get; init; }
+    public DateTime? SubmittedFrom { get; init; }
+    public DateTime? SubmittedTo { get; init; }
+    public string SortBy { get; init; } = "submissionDate";
+    public bool SortDescending { get; init; } = true;
+    public int Page { get; init; }
+    public int PageSize { get; init; }
+    public int TotalCount { get; init; }
+    public int TotalPages { get; init; }
+    public int[] AllowedPageSizes { get; init; } = AdmissionApplicationSearchQuery.AllowedPageSizes;
+}
 
 public sealed record ReviewHistoryViewModel(
     AdmissionStatus? FromStatus, AdmissionStatus ToStatus, DateTimeOffset ChangedAtUtc,
