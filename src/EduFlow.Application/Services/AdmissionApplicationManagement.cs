@@ -78,13 +78,63 @@ public sealed record AdministratorDashboardData(
     int ActiveCourses,
     IReadOnlyList<AdministratorRecentApplicationData> RecentApplications);
 
+public sealed record AdmissionApplicationSearchQuery(
+    string? Search,
+    AdmissionStatus? Status,
+    int? CourseId,
+    DateTimeOffset? SubmittedFromUtc,
+    DateTimeOffset? SubmittedToUtc,
+    string SortBy,
+    bool SortDescending,
+    int Page,
+    int PageSize)
+{
+    public const int DefaultPageSize = 25;
+    public static readonly int[] AllowedPageSizes = [10, 25, 50];
+
+    public AdmissionApplicationSearchQuery Normalize() => this with
+    {
+        Search = string.IsNullOrWhiteSpace(Search) ? null : Search.Trim(),
+        SortBy = SortBy switch
+        {
+            "reference" or "student" or "course" or "status" or "submissionDate" => SortBy,
+            _ => "submissionDate"
+        },
+        Page = Math.Max(Page, 1),
+        PageSize = AllowedPageSizes.Contains(PageSize) ? PageSize : DefaultPageSize
+    };
+}
+
+public sealed record ReviewApplicationListDto(
+    long ApplicationId,
+    string Reference,
+    string StudentName,
+    string StudentEmail,
+    string CourseCode,
+    string CourseName,
+    DateTimeOffset CreatedUtc,
+    DateTimeOffset? SubmittedUtc,
+    AdmissionStatus Status);
+
+public sealed record AdmissionApplicationPage(
+    IReadOnlyList<ReviewApplicationListDto> Items,
+    int Page,
+    int PageSize,
+    int TotalCount)
+{
+    public int TotalPages => Math.Max((int)Math.Ceiling(TotalCount / (double)PageSize), 1);
+}
+
+public sealed record ApplicationCourseOptionDto(int CourseId, string Code, string Name);
+
 public interface IAdmissionApplicationRepository
 {
     Task<IReadOnlyList<AdmissionApplication>> GetForStudentAsync(string studentUserId, CancellationToken cancellationToken);
     Task<AdmissionApplication?> GetForStudentAsync(long applicationId, string studentUserId, CancellationToken cancellationToken);
     Task<AdmissionApplication?> GetDraftForStudentAsync(long applicationId, string studentUserId, CancellationToken cancellationToken);
     Task<AdmissionApplication?> GetByIdAsync(long applicationId, CancellationToken cancellationToken);
-    Task<IReadOnlyList<AdmissionApplication>> GetReviewQueueAsync(bool allStatuses, CancellationToken cancellationToken);
+    Task<AdmissionApplicationPage> GetReviewQueueAsync(bool allStatuses, AdmissionApplicationSearchQuery query, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ApplicationCourseOptionDto>> GetApplicationCourseOptionsAsync(CancellationToken cancellationToken);
     Task<bool> ExistsForCourseAsync(string studentUserId, int courseId, CancellationToken cancellationToken);
     Task<AdmissionApplication?> GetDraftForCourseAsync(string studentUserId, int courseId, CancellationToken cancellationToken);
     Task<Course?> GetActiveCourseAsync(int courseId, CancellationToken cancellationToken);
@@ -101,7 +151,8 @@ public interface IAdmissionApplicationService
     Task<ApplicationOperationResult> UpdateDraftAsync(string studentUserId, long applicationId, string? personalStatement, bool submit, byte[] rowVersion, CancellationToken cancellationToken);
     Task<ApplicationOperationResult> CreateAsync(string studentUserId, CreateApplicationInput input, CancellationToken cancellationToken);
     Task<ApplicationOperationResult> ReviewAsync(string reviewerUserId, long applicationId, ReviewApplicationInput input, CancellationToken cancellationToken);
-    Task<IReadOnlyList<ReviewApplicationDto>> GetReviewQueueAsync(bool allStatuses, CancellationToken cancellationToken);
+    Task<AdmissionApplicationPage> GetReviewQueueAsync(bool allStatuses, AdmissionApplicationSearchQuery query, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ApplicationCourseOptionDto>> GetApplicationCourseOptionsAsync(CancellationToken cancellationToken);
     Task<ReviewApplicationDto?> GetReviewApplicationAsync(long applicationId, CancellationToken cancellationToken);
     Task<AdministratorDashboardData> GetAdministratorDashboardAsync(int recentLimit, CancellationToken cancellationToken);
 }
@@ -287,8 +338,11 @@ public sealed class AdmissionApplicationService(IAdmissionApplicationRepository 
         return new ApplicationOperationResult(ToStudentDto(application), null, null, null);
     }
 
-    public async Task<IReadOnlyList<ReviewApplicationDto>> GetReviewQueueAsync(bool allStatuses, CancellationToken cancellationToken) =>
-        (await repository.GetReviewQueueAsync(allStatuses, cancellationToken)).Select(ToReviewDto).ToArray();
+    public Task<AdmissionApplicationPage> GetReviewQueueAsync(bool allStatuses, AdmissionApplicationSearchQuery query, CancellationToken cancellationToken) =>
+        repository.GetReviewQueueAsync(allStatuses, query.Normalize(), cancellationToken);
+
+    public Task<IReadOnlyList<ApplicationCourseOptionDto>> GetApplicationCourseOptionsAsync(CancellationToken cancellationToken) =>
+        repository.GetApplicationCourseOptionsAsync(cancellationToken);
 
     public Task<AdministratorDashboardData> GetAdministratorDashboardAsync(int recentLimit, CancellationToken cancellationToken) =>
         repository.GetAdministratorDashboardAsync(recentLimit, cancellationToken);

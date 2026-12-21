@@ -190,7 +190,7 @@ public sealed class AdmissionWorkflowTests
         var created = await service.CreateAsync("student-1", new CreateApplicationInput(course.CourseId, "A", true), CancellationToken.None);
         var review = await service.ReviewAsync("officer", created.StudentApplication!.ApplicationId, new ReviewApplicationInput(AdmissionStatus.UnderReview, null, null, created.StudentApplication.RowVersion), CancellationToken.None);
         await service.ReviewAsync("officer", created.StudentApplication.ApplicationId, new ReviewApplicationInput(AdmissionStatus.Approved, null, null, review.ReviewApplication!.RowVersion), CancellationToken.None);
-        Assert.Empty(await service.GetReviewQueueAsync(false, CancellationToken.None));
+        Assert.Empty((await service.GetReviewQueueAsync(false, QueueQuery(), CancellationToken.None)).Items);
     }
 
     [Fact]
@@ -216,17 +216,110 @@ public sealed class AdmissionWorkflowTests
     [Fact]
     public async Task ReviewQueueCanIncludeAllApplicationsForAdministrator()
     {
-        await using var db = CreateDb(); var course = AddCourse(db, true); var service = Service(db);
+        await using var db = CreateDb(); AddUser(db, "student-1", "Student", "One", "student@example.com"); var course = AddCourse(db, true); var service = Service(db);
         await service.CreateAsync("student-1", new CreateApplicationInput(course.CourseId, null, false), CancellationToken.None);
-        var all = await service.GetReviewQueueAsync(true, CancellationToken.None);
-        var reviewable = await service.GetReviewQueueAsync(false, CancellationToken.None);
-        Assert.Single(all); Assert.Empty(reviewable);
+        var all = await service.GetReviewQueueAsync(true, QueueQuery(), CancellationToken.None);
+        var reviewable = await service.GetReviewQueueAsync(false, QueueQuery(), CancellationToken.None);
+        Assert.Single(all.Items); Assert.Empty(reviewable.Items);
+    }
+
+    [Fact]
+    public async Task ReviewQueueSearchesReferenceStudentEmailAndCourseInSqlQuery()
+    {
+        await using var db = CreateDb();
+        AddUser(db, "student-1", "Ada", "Lovelace", "ada@example.com");
+        var course = AddCourse(db, true, "CS101", "Computer Science");
+        var service = Service(db);
+        var created = await service.CreateAsync("student-1", new CreateApplicationInput(course.CourseId, "A", true), CancellationToken.None);
+
+        var reference = await service.GetReviewQueueAsync(false, QueueQuery($"APP-{created.StudentApplication!.ApplicationId:D8}"), CancellationToken.None);
+        var student = await service.GetReviewQueueAsync(false, QueueQuery("ada@example.com"), CancellationToken.None);
+        var courseSearch = await service.GetReviewQueueAsync(false, QueueQuery("Computer Science"), CancellationToken.None);
+
+        Assert.Equal(1, reference.TotalCount);
+        Assert.Equal("Ada Lovelace", student.Items.Single().StudentName);
+        Assert.Equal("ada@example.com", student.Items.Single().StudentEmail);
+        Assert.Equal("CS101", courseSearch.Items.Single().CourseCode);
+    }
+
+    [Fact]
+    public async Task ReviewQueueFiltersByStatusCourseAndSubmissionDate()
+    {
+        await using var db = CreateDb();
+        AddUser(db, "student-1", "Ada", "Lovelace", "ada@example.com");
+        var course = AddCourse(db, true, "CS101", "Computer Science");
+        var otherCourse = AddCourse(db, true, "MATH101", "Mathematics");
+        var service = Service(db);
+        var first = await service.CreateAsync("student-1", new CreateApplicationInput(course.CourseId, "A", true), CancellationToken.None);
+        await service.ReviewAsync("officer", first.StudentApplication!.ApplicationId,
+            new ReviewApplicationInput(AdmissionStatus.UnderReview, null, null, first.StudentApplication.RowVersion), CancellationToken.None);
+        await service.CreateAsync("student-1", new CreateApplicationInput(otherCourse.CourseId, "B", true), CancellationToken.None);
+
+        var filtered = await service.GetReviewQueueAsync(false, new AdmissionApplicationSearchQuery(
+            null, AdmissionStatus.UnderReview, course.CourseId, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1),
+            "submissionDate", true, 1, 10), CancellationToken.None);
+
+        Assert.Single(filtered.Items);
+        Assert.Equal("CS101", filtered.Items[0].CourseCode);
+        Assert.Equal(AdmissionStatus.UnderReview, filtered.Items[0].Status);
+    }
+
+    [Fact]
+    public async Task ReviewQueueSortsAndPaginatesWithStableBoundaries()
+    {
+        await using var db = CreateDb();
+        AddUser(db, "student-1", "Zoe", "Student", "zoe@example.com");
+        var firstCourse = AddCourse(db, true, "AAA", "Alpha");
+        var secondCourse = AddCourse(db, true, "BBB", "Beta");
+        var service = Service(db);
+        await service.CreateAsync("student-1", new CreateApplicationInput(firstCourse.CourseId, "A", true), CancellationToken.None);
+        await service.CreateAsync("student-1", new CreateApplicationInput(secondCourse.CourseId, "B", true), CancellationToken.None);
+        for (var index = 0; index < 9; index++)
+        {
+            var course = AddCourse(db, true, $"C{index:00}", $"Course {index:00}");
+            await service.CreateAsync("student-1", new CreateApplicationInput(course.CourseId, "C", true), CancellationToken.None);
+        }
+
+        var page = await service.GetReviewQueueAsync(false, new AdmissionApplicationSearchQuery(
+            null, null, null, null, null, "course", false, 2, 10), CancellationToken.None);
+
+        Assert.Equal(11, page.TotalCount);
+        Assert.Equal(2, page.TotalPages);
+        Assert.Single(page.Items);
+        Assert.Equal("C08", page.Items[0].CourseCode);
+    }
+
+    [Fact]
+    public async Task ReviewQueueNormalizesInvalidPageAndPageSizeAndSupportsEmptyResults()
+    {
+        await using var db = CreateDb();
+        var service = Service(db);
+        var result = await service.GetReviewQueueAsync(false, new AdmissionApplicationSearchQuery(
+            "does-not-exist", null, null, null, null, "unknown", false, 0, 999), CancellationToken.None);
+
+        Assert.Empty(result.Items);
+        Assert.Equal(1, result.Page);
+        Assert.Equal(AdmissionApplicationSearchQuery.DefaultPageSize, result.PageSize);
+        Assert.Equal(1, result.TotalPages);
     }
 
     private static AdmissionApplicationService Service(ApplicationDbContext db) => new(new AdmissionApplicationRepository(db));
-    private static Course AddCourse(ApplicationDbContext db, bool active)
+    private static AdmissionApplicationSearchQuery QueueQuery(string? search = null) =>
+        new(search, null, null, null, null, "submissionDate", true, 1, 10);
+
+    private static void AddUser(ApplicationDbContext db, string id, string firstName, string lastName, string email)
     {
-        var course = new Course { Code = Guid.NewGuid().ToString("N")[..8], Name = "Course", Description = "Description", DurationMonths = 12, IsActive = active };
+        db.Users.Add(new EduFlow.Infrastructure.Identity.ApplicationUser
+        {
+            Id = id, UserName = email, NormalizedUserName = email.ToUpperInvariant(),
+            Email = email, NormalizedEmail = email.ToUpperInvariant(), FirstName = firstName, LastName = lastName
+        });
+        db.SaveChanges();
+    }
+
+    private static Course AddCourse(ApplicationDbContext db, bool active, string? code = null, string? name = null)
+    {
+        var course = new Course { Code = code ?? Guid.NewGuid().ToString("N")[..8], Name = name ?? "Course", Description = "Description", DurationMonths = 12, IsActive = active };
         db.Courses.Add(course); db.SaveChanges(); return course;
     }
     private static ApplicationDbContext CreateDb() => new(new DbContextOptionsBuilder<ApplicationDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
