@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore EduFlow.sln
+
+      - name: Build
+        run: dotnet build EduFlow.sln --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test EduFlow.sln --no-build --configuration Release
+
+      - name: Audit NuGet packages
+        shell: bash
+        run: |
+          audit_output="$(dotnet list EduFlow.sln package --vulnerable --include-transitive)"
+          printf '%s\n' "$audit_output"
+          if grep -Fqi "has the following vulnerable packages" <<< "$audit_output"; then
+            echo "::error::NuGet vulnerabilities were found."
+            exit 1
+          fi

@@ -1,5 +1,7 @@
 # EduFlow
 
+[![CI](https://github.com/ashutosh8950/EduFlow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ashutosh8950/EduFlow/actions/workflows/ci.yml)
+
 EduFlow is an admissions workflow application built with ASP.NET Core MVC. Students can explore courses and manage applications, while admissions staff can review decisions and administrators can manage courses.
 
 This repository is a portfolio project. It includes a web application, a SQL Server data layer, and automated tests.
