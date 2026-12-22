@@ -13,8 +13,6 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdministratorOnly", policy =>
         policy.RequireRole(RoleNames.Administrator));
-    options.AddPolicy("CanManageCourses", policy =>
-        policy.RequireRole(RoleNames.Administrator));
     options.AddPolicy("CanReviewApplications", policy =>
         policy.RequireRole(RoleNames.Administrator, RoleNames.AdmissionsOfficer));
     options.AddPolicy("StudentAccess", policy =>

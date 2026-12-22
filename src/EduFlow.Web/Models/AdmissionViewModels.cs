@@ -84,10 +84,6 @@ public sealed class AdmissionsQueueViewModel
     public int[] AllowedPageSizes { get; init; } = AdmissionApplicationSearchQuery.AllowedPageSizes;
 }
 
-public sealed record ReviewHistoryViewModel(
-    AdmissionStatus? FromStatus, AdmissionStatus ToStatus, DateTimeOffset ChangedAtUtc,
-    string? PublicMessage, string? InternalNote);
-
 public sealed record ReviewApplicationDetailsViewModel(
     long ApplicationId, string Reference, string CourseCode, string CourseName, string? PersonalStatement,
     DateTimeOffset CreatedUtc, DateTimeOffset? SubmittedUtc, AdmissionStatus Status,
