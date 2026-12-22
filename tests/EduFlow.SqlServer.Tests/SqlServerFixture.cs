@@ -44,7 +44,21 @@ public sealed class SqlServerFixture : IAsyncLifetime
         };
         SqlTestDatabaseNameGuard.EnsureSafe(connectionString.InitialCatalog);
 
-        return new SqlTestDatabase(connectionString.ConnectionString);
+        return new SqlTestDatabase(this, connectionString.ConnectionString);
+    }
+
+    internal async Task DropDatabaseAsync(string connectionString)
+    {
+        var target = new SqlConnectionStringBuilder(connectionString);
+        var databaseName = target.InitialCatalog;
+        SqlTestDatabaseNameGuard.EnsureSafe(databaseName);
+        target.InitialCatalog = "master";
+
+        await using var connection = new Microsoft.Data.SqlClient.SqlConnection(target.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"ALTER DATABASE [{databaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{databaseName}];";
+        await command.ExecuteNonQueryAsync();
     }
 
     public async Task DisposeAsync()
@@ -67,7 +81,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
     }
 }
 
-public sealed record SqlTestDatabase(string ConnectionString)
+public sealed record SqlTestDatabase(SqlServerFixture Fixture, string ConnectionString) : IAsyncDisposable
 {
     public ApplicationDbContext CreateContext()
     {
@@ -79,4 +93,6 @@ public sealed record SqlTestDatabase(string ConnectionString)
             .Options;
         return new ApplicationDbContext(options);
     }
+
+    public async ValueTask DisposeAsync() => await Fixture.DropDatabaseAsync(ConnectionString);
 }
