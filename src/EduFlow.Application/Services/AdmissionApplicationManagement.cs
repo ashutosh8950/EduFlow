@@ -253,13 +253,7 @@ public sealed class AdmissionApplicationService(IAdmissionApplicationRepository 
             return Failure("Application not found.", null);
         }
 
-        var valid = application.Status switch
-        {
-            AdmissionStatus.Submitted when input.ToStatus == AdmissionStatus.UnderReview => true,
-            AdmissionStatus.UnderReview when input.ToStatus is AdmissionStatus.Approved or AdmissionStatus.Rejected => true,
-            _ => false
-        };
-        if (!valid)
+        if (!AdmissionStatusTransitions.AllowsReviewTransition(application.Status, input.ToStatus))
         {
             return Failure($"The transition from {application.Status} to {input.ToStatus} is not permitted.", null);
         }

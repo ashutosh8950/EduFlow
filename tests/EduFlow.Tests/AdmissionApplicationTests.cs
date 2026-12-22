@@ -163,6 +163,19 @@ public sealed class AdmissionWorkflowTests
     }
 
     [Fact]
+    public void ReviewTargetsMatchTheCurrentStatus()
+    {
+        Assert.Equal(new[] { AdmissionStatus.UnderReview },
+            AdmissionStatusTransitions.GetReviewTargets(AdmissionStatus.Submitted));
+        Assert.Equal(new[] { AdmissionStatus.Approved, AdmissionStatus.Rejected },
+            AdmissionStatusTransitions.GetReviewTargets(AdmissionStatus.UnderReview));
+        Assert.Empty(AdmissionStatusTransitions.GetReviewTargets(AdmissionStatus.Draft));
+        Assert.Empty(AdmissionStatusTransitions.GetReviewTargets(AdmissionStatus.Approved));
+        Assert.Empty(AdmissionStatusTransitions.GetReviewTargets(AdmissionStatus.Rejected));
+        Assert.Empty(AdmissionStatusTransitions.GetReviewTargets(AdmissionStatus.Withdrawn));
+    }
+
+    [Fact]
     public async Task UnderReviewCanBeRejected()
     {
         await using var db = CreateDb(); var course = AddCourse(db, true); var service = Service(db);

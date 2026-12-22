@@ -47,6 +47,8 @@ public sealed class ReviewApplicationViewModel
     public string? InternalNote { get; set; }
 
     public AdmissionStatus ToStatus { get; set; }
+
+    public IReadOnlyList<AdmissionStatus> AllowedTransitions => AdmissionStatusTransitions.GetReviewTargets(Status);
 }
 
 public sealed record StudentApplicationListItemViewModel(
@@ -89,4 +91,7 @@ public sealed record ReviewHistoryViewModel(
 public sealed record ReviewApplicationDetailsViewModel(
     long ApplicationId, string Reference, string CourseCode, string CourseName, string? PersonalStatement,
     DateTimeOffset CreatedUtc, DateTimeOffset? SubmittedUtc, AdmissionStatus Status,
-    byte[] RowVersion, IReadOnlyList<ApplicationHistoryDto> StatusHistory);
+    byte[] RowVersion, IReadOnlyList<ApplicationHistoryDto> StatusHistory)
+{
+    public bool CanReview => AdmissionStatusTransitions.GetReviewTargets(Status).Count > 0;
+}

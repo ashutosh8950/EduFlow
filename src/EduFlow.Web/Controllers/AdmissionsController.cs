@@ -65,7 +65,15 @@ public sealed class AdmissionsController(IAdmissionApplicationService admissionS
     public async Task<IActionResult> Review(long id, CancellationToken cancellationToken)
     {
         var application = await admissionService.GetReviewApplicationAsync(id, cancellationToken);
-        return application is null ? NotFound() : View(ToReviewModel(application));
+        if (application is null)
+        {
+            return NotFound();
+        }
+
+        var model = ToReviewModel(application);
+        return model.AllowedTransitions.Count == 0
+            ? RedirectToAction(nameof(Details), new { id })
+            : View(model);
     }
 
     [HttpPost]
@@ -103,8 +111,19 @@ public sealed class AdmissionsController(IAdmissionApplicationService admissionS
         new(a.ApplicationId, a.Reference, a.CourseCode, a.CourseName, a.PersonalStatement, a.CreatedUtc, a.SubmittedUtc,
             a.Status, a.RowVersion, a.StatusHistory);
 
-    private static ReviewApplicationViewModel ToReviewModel(ReviewApplicationDto a) =>
-        new() { ApplicationId = a.ApplicationId, Reference = a.Reference, CourseCode = a.CourseCode, CourseName = a.CourseName,
-            PersonalStatement = a.PersonalStatement, Status = a.Status, RowVersion = a.RowVersion,
-            ToStatus = a.Status == AdmissionStatus.Submitted ? AdmissionStatus.UnderReview : AdmissionStatus.Approved };
+    private static ReviewApplicationViewModel ToReviewModel(ReviewApplicationDto a)
+    {
+        var transitions = AdmissionStatusTransitions.GetReviewTargets(a.Status);
+        return new ReviewApplicationViewModel
+        {
+            ApplicationId = a.ApplicationId,
+            Reference = a.Reference,
+            CourseCode = a.CourseCode,
+            CourseName = a.CourseName,
+            PersonalStatement = a.PersonalStatement,
+            Status = a.Status,
+            RowVersion = a.RowVersion,
+            ToStatus = transitions.FirstOrDefault()
+        };
+    }
 }
