@@ -22,11 +22,17 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+var bootstrapAccountsOnce = builder.Configuration.GetValue<bool>("BootstrapAccounts:RunOnce");
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var administratorInitializer = scope.ServiceProvider.GetRequiredService<AdministratorInitializer>();
-    await administratorInitializer.InitializeAsync();
+    await administratorInitializer.InitializeAsync(explicitlyRequested: bootstrapAccountsOnce);
+}
+
+if (bootstrapAccountsOnce)
+{
+    return;
 }
 
 if (!app.Environment.IsDevelopment())

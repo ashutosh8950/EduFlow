@@ -3,6 +3,7 @@ using EduFlow.Infrastructure.Identity;
 using EduFlow.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 
 namespace EduFlow.Web.Identity;
 
@@ -11,10 +12,17 @@ public sealed class AdministratorInitializer(
     ApplicationDbContext dbContext,
     UserManager<ApplicationUser> userManager,
     RoleManager<IdentityRole> roleManager,
-    ILogger<AdministratorInitializer> logger)
+    ILogger<AdministratorInitializer> logger,
+    IHostEnvironment environment)
 {
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    public async Task InitializeAsync(CancellationToken cancellationToken = default, bool explicitlyRequested = false)
     {
+        if (!environment.IsDevelopment() && !explicitlyRequested)
+        {
+            logger.LogInformation("Bootstrap account initialization is disabled outside Development unless explicitly requested.");
+            return;
+        }
+
         await InitializeAccountAsync("AdminBootstrap", RoleNames.Administrator, "EduFlow", "Administrator", cancellationToken);
         await InitializeAccountAsync("AdmissionsOfficerBootstrap", RoleNames.AdmissionsOfficer, "EduFlow", "Admissions Officer", cancellationToken);
     }

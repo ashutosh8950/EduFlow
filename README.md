@@ -97,7 +97,16 @@ dotnet user-secrets --project src/EduFlow.Web set "AdmissionsOfficerBootstrap:Em
 dotnet user-secrets --project src/EduFlow.Web set "AdmissionsOfficerBootstrap:Password" "<OFFICER_PASSWORD>"
 ```
 
-The account settings are optional. If configured, the application initializer creates the account when it does not already exist. Public student registration is available in the application.
+The account settings are optional. In Development, the initializer creates configured bootstrap accounts when they do not already exist. Normal Production startup never provisions these accounts. To provision them once, supply the bootstrap credentials and database connection through the production host's secret/configuration provider, set `BootstrapAccounts__RunOnce=true` for a one-off process, and run:
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = "Production"
+$env:BootstrapAccounts__RunOnce = "true"
+dotnet run --no-launch-profile --project src/EduFlow.Web/EduFlow.Web.csproj
+Remove-Item Env:BootstrapAccounts__RunOnce
+```
+
+That process exits after provisioning. Remove the one-shot setting immediately and do not leave bootstrap credentials in the normal web process. Bootstrap passwords are used only when creating a missing account; changing a configured password does not rotate an existing account's password. Use the organization's approved operator process for password rotation and emergency account disablement. Public student registration is available in the application.
 
 ### Restore and prepare the database
 

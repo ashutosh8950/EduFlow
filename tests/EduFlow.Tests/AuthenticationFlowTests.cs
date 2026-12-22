@@ -18,6 +18,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -217,6 +219,40 @@ public sealed class AuthenticationFlowTests
     }
 
     [Fact]
+    public async Task AdministratorInitializationSkipsProductionWithoutExplicitRequest()
+    {
+        await using var services = CreateServices();
+        var initializer = CreateInitializer(services, new Dictionary<string, string?>
+        {
+            ["AdminBootstrap:Email"] = "admin@example.com",
+            ["AdminBootstrap:Password"] = "Strong-Admin123!"
+        }, Environments.Production);
+
+        await initializer.InitializeAsync();
+
+        Assert.Empty(services.GetRequiredService<TestUserStore>().Users);
+    }
+
+    [Fact]
+    public async Task AdministratorInitializationRunsInProductionWhenExplicitlyRequested()
+    {
+        await using var services = CreateServices();
+        var initializer = CreateInitializer(services, new Dictionary<string, string?>
+        {
+            ["AdminBootstrap:Email"] = "admin@example.com",
+            ["AdminBootstrap:Password"] = "Strong-Admin123!"
+        }, Environments.Production);
+
+        await initializer.InitializeAsync(explicitlyRequested: true);
+
+        var administrator = await services.GetRequiredService<UserManager<ApplicationUser>>()
+            .FindByEmailAsync("admin@example.com");
+        Assert.NotNull(administrator);
+        Assert.True(await services.GetRequiredService<UserManager<ApplicationUser>>()
+            .IsInRoleAsync(administrator!, RoleNames.Administrator));
+    }
+
+    [Fact]
     public async Task AdministratorInitializationDoesNotPromoteExistingStudent()
     {
         await using var services = CreateServices();
@@ -288,7 +324,8 @@ public sealed class AuthenticationFlowTests
 
     private static AdministratorInitializer CreateInitializer(
         IServiceProvider services,
-        Dictionary<string, string?> settings)
+        Dictionary<string, string?> settings,
+        string environmentName = "Development")
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         return new AdministratorInitializer(
@@ -296,8 +333,17 @@ public sealed class AuthenticationFlowTests
             services.GetRequiredService<ApplicationDbContext>(),
             services.GetRequiredService<UserManager<ApplicationUser>>(),
             services.GetRequiredService<RoleManager<IdentityRole>>(),
-            NullLogger<AdministratorInitializer>.Instance);
+                NullLogger<AdministratorInitializer>.Instance,
+                new TestHostEnvironment(environmentName));
     }
+
+            private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
+            {
+            public string EnvironmentName { get; set; } = environmentName;
+            public string ApplicationName { get; set; } = nameof(EduFlow);
+            public string ContentRootPath { get; set; } = Directory.GetCurrentDirectory();
+            public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+            }
 
     private static ServiceProvider CreateServices<TSignInManager>()
         where TSignInManager : SignInManager<ApplicationUser>
