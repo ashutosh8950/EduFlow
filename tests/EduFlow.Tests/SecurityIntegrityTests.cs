@@ -1,5 +1,6 @@
 using System.Reflection;
 using EduFlow.Application.Domain;
+using EduFlow.Infrastructure;
 using EduFlow.Infrastructure.Identity;
 using EduFlow.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication;
@@ -8,12 +9,53 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 
 namespace EduFlow.Tests;
 
 public class SecurityIntegrityTests
 {
+    [Theory]
+    [InlineData("Server=localhost;Database=EduFlowTests;Encrypt=False;TrustServerCertificate=False")]
+    [InlineData("Server=localhost;Database=EduFlowTests;Encrypt=True;TrustServerCertificate=True")]
+    public void ProductionSqlConnectionRejectsInsecureSettings(string connectionString)
+    {
+        var services = new ServiceCollection();
+        var configuration = CreateConfiguration(connectionString);
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            services.AddInfrastructure(configuration, CreateHostEnvironment(Environments.Production)));
+
+        Assert.Contains("encryption", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ProductionSqlConnectionAcceptsEncryptionWithCertificateValidation()
+    {
+        var services = new ServiceCollection();
+        var configuration = CreateConfiguration(
+            "Server=localhost;Database=EduFlowTests;Encrypt=True;TrustServerCertificate=False");
+
+        services.AddInfrastructure(configuration, CreateHostEnvironment(Environments.Production));
+
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(ApplicationDbContext));
+    }
+
+    [Fact]
+    public void DevelopmentSqlConnectionCanUseLocalCertificateTrust()
+    {
+        var services = new ServiceCollection();
+        var configuration = CreateConfiguration(
+            "Server=localhost;Database=EduFlowTests;Encrypt=True;TrustServerCertificate=True");
+
+        services.AddInfrastructure(configuration, CreateHostEnvironment(Environments.Development));
+
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(ApplicationDbContext));
+    }
+
     [Fact]
     public async Task ActiveUserPassesPreSignInCheck()
     {
@@ -110,6 +152,30 @@ public class SecurityIntegrityTests
             .Options;
 
         return new ApplicationDbContext(options);
+    }
+
+    private static IConfiguration CreateConfiguration(string connectionString) =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = connectionString
+            })
+            .Build();
+
+    private static IHostEnvironment CreateHostEnvironment(string environmentName) => new TestHostEnvironment
+    {
+        EnvironmentName = environmentName,
+        ApplicationName = nameof(EduFlow),
+        ContentRootPath = Directory.GetCurrentDirectory(),
+        ContentRootFileProvider = new NullFileProvider()
+    };
+
+    private sealed class TestHostEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = string.Empty;
+        public string ApplicationName { get; set; } = string.Empty;
+        public string ContentRootPath { get; set; } = string.Empty;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private static ServiceProvider CreateServiceProvider()

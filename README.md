@@ -109,6 +109,10 @@ dotnet ef database update --project src/EduFlow.Infrastructure/EduFlow.Infrastru
 
 Use a development database when applying migrations locally.
 
+### Production SQL Server configuration
+
+Provide `ConnectionStrings__DefaultConnection` through the hosting platform's secret or configuration provider; do not commit production connection strings. Production startup requires SQL encryption and server-certificate validation, for example `Encrypt=True;TrustServerCertificate=False`, with a certificate chain trusted by the host. Use a least-privilege SQL identity. `TrustServerCertificate=True` is suitable only for local development.
+
 ### Run the web application
 
 ```powershell

@@ -1,11 +1,13 @@
 using EduFlow.Infrastructure.Identity;
 using EduFlow.Infrastructure.Persistence;
 using EduFlow.Application.Services;
+using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace EduFlow.Infrastructure;
 
@@ -13,10 +15,21 @@ public static class InfrastructureServiceCollectionExtensions
 {
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
+
+        if (environment.IsProduction())
+        {
+            var sqlConnection = new SqlConnectionStringBuilder(connectionString);
+            if (sqlConnection.Encrypt == SqlConnectionEncryptOption.Optional || sqlConnection.TrustServerCertificate)
+            {
+                throw new InvalidOperationException(
+                    "Production SQL connections must use encryption and validate the server certificate.");
+            }
+        }
 
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseSqlServer(connectionString));
