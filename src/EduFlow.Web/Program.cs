@@ -1,6 +1,7 @@
 using EduFlow.Application.Domain;
 using EduFlow.Infrastructure;
 using EduFlow.Web.Identity;
+using EduFlow.Web.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -36,13 +37,18 @@ if (bootstrapAccountsOnce)
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
-    app.UseHsts();
 }
 else
 {
     app.MapOpenApi();
 }
 
+if (app.Environment.IsProduction())
+{
+    app.UseHsts();
+}
+
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseHttpsRedirection();
 app.UseRouting();
 app.UseAuthentication();

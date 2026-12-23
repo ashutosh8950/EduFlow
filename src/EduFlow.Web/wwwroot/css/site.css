@@ -141,6 +141,7 @@ p, label, .form-text { color: var(--ef-muted); }
 .field-validation-valid { color: var(--ef-success); }
 
 .app-hero, .page-heading { position: relative; padding: clamp(2rem, 5vw, 4rem) 0 2rem; }
+.home-hero-copy { max-width: 640px; }
 .app-hero::before, .page-heading::before { position: absolute; top: 0; left: 0; width: 74px; height: 2px; content: ""; background: linear-gradient(90deg, var(--ef-violet), var(--ef-primary)); }
 .eyebrow { color: var(--ef-primary); font-family: var(--ef-mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: .75rem; }

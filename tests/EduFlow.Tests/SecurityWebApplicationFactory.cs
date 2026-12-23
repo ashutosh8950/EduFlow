@@ -13,17 +13,22 @@ namespace EduFlow.Tests;
 public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Program>
 {
     private const string TestConnectionString =
-        "Server=never-connect.invalid;Database=EduFlow_TEST_ONLY;Encrypt=False;TrustServerCertificate=True";
+        "Server=never-connect.invalid;Database=EduFlow_TEST_ONLY;Encrypt=True;TrustServerCertificate=False";
     private readonly string databaseName = $"EduFlowWebTests-{Guid.NewGuid():N}";
+
+    public HttpClient CreateHttpsClient(string host = "localhost") => CreateClient(
+        new WebApplicationFactoryClientOptions { BaseAddress = new Uri($"https://{host}") });
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:DefaultConnection", TestConnectionString);
+        builder.UseSetting("Security:Csp:Mode", "Enforce");
         builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
             new Dictionary<string, string?>
             {
                 ["ConnectionStrings:DefaultConnection"] = TestConnectionString,
+                ["Security:Csp:Mode"] = "Enforce",
                 ["BootstrapAccounts:RunOnce"] = "false",
                 ["AdminBootstrap:Email"] = string.Empty,
                 ["AdminBootstrap:Password"] = string.Empty,
