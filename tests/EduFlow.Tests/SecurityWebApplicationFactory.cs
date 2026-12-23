@@ -34,6 +34,7 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
                 ["AdminBootstrap:Password"] = string.Empty,
                 ["AdmissionsOfficerBootstrap:Email"] = string.Empty,
                 ["AdmissionsOfficerBootstrap:Password"] = string.Empty,
+                ["Security:ForwardedHeaders:Enabled"] = "false",
                 ["Security:RateLimiting:Enabled"] = "false"
             }));
 

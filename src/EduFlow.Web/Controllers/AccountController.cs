@@ -4,6 +4,7 @@ using EduFlow.Infrastructure.Persistence;
 using EduFlow.Web.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace EduFlow.Web.Controllers;
@@ -21,6 +22,7 @@ public sealed class AccountController(
     }
 
     [HttpPost]
+    [EnableRateLimiting("auth")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Register(RegisterViewModel model, CancellationToken cancellationToken)
     {
@@ -100,6 +102,7 @@ public sealed class AccountController(
     }
 
     [HttpPost]
+    [EnableRateLimiting("auth")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Login(LoginViewModel model)
     {
