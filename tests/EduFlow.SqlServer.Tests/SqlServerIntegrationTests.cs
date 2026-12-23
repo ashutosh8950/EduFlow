@@ -62,7 +62,11 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
         await using var database = seeded.Database;
         await using var context = database.CreateContext();
 
-        context.AdmissionApplications.Add(CreateApplication(seeded.StudentUserId, seeded.CourseId, (AdmissionStatus)999));
+        var student = CreateUser($"student-{Guid.NewGuid():N}@example.invalid");
+        context.Users.Add(student);
+        await context.SaveChangesAsync();
+
+        context.AdmissionApplications.Add(CreateApplication(student.Id, seeded.CourseId, (AdmissionStatus)999));
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
 
         AssertSqlErrorNumber(exception, 547);
