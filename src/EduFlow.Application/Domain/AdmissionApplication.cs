@@ -1,3 +1,5 @@
+using EduFlow.Application.Allocation;
+
 namespace EduFlow.Application.Domain;
 
 public sealed class AdmissionApplication
@@ -6,6 +8,11 @@ public sealed class AdmissionApplication
     public string StudentUserId { get; set; } = string.Empty;
     public int CourseId { get; set; }
     public AdmissionStatus Status { get; set; } = AdmissionStatus.Draft;
+    public ApplicantCategory? ApplicantCategory { get; set; }
+    public decimal? MeritScore { get; set; }
+    public bool CategoryVerified { get; set; }
+    public string? CategoryVerifiedByUserId { get; set; }
+    public DateTimeOffset? CategoryVerifiedUtc { get; set; }
     public string? PersonalStatement { get; set; }
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? SubmittedUtc { get; set; }

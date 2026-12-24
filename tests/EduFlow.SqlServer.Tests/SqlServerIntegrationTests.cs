@@ -1,4 +1,5 @@
 using EduFlow.Application.Domain;
+using EduFlow.Application.Allocation;
 using EduFlow.Application.Services;
 using EduFlow.Infrastructure.Identity;
 using EduFlow.Infrastructure.Persistence;
@@ -21,8 +22,114 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
 
         var appliedMigrations = await context.Database.GetAppliedMigrationsAsync();
         var pendingMigrations = await context.Database.GetPendingMigrationsAsync();
-        Assert.Equal(3, appliedMigrations.Count());
+        Assert.Equal(4, appliedMigrations.Count());
         Assert.Empty(pendingMigrations);
+    }
+
+    [RequiresDockerFact]
+    public async Task CourseSeatPlanCheckConstraintRejectsMismatchedPoolTotal()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Submitted);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+
+        context.CourseSeatPlans.Add(new CourseSeatPlan
+        {
+            CourseId = seeded.CourseId,
+            TotalSeats = 1
+        });
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        AssertSqlErrorNumber(exception, 547);
+    }
+
+    [RequiresDockerFact]
+    public async Task CourseSeatPlanRejectsNegativeQuota()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Submitted);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+
+        context.CourseSeatPlans.Add(new CourseSeatPlan
+        {
+            CourseId = seeded.CourseId,
+            OpenSeats = -1
+        });
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        AssertSqlErrorNumber(exception, 547);
+    }
+
+    [RequiresDockerFact]
+    public async Task AdmissionApplicationCheckConstraintRejectsMeritScoreAboveOneHundred()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Submitted);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+
+        var application = await context.AdmissionApplications.SingleAsync(item => item.ApplicationId == seeded.ApplicationId);
+        application.ApplicantCategory = ApplicantCategory.General;
+        application.MeritScore = 100.01m;
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        AssertSqlErrorNumber(exception, 547);
+    }
+
+    [RequiresDockerFact]
+    public async Task AllocationRunRejectsDuplicateCourseIdempotencyKey()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Submitted);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+
+        context.AllocationRuns.Add(CreateAllocationRun(seeded.CourseId, seeded.StudentUserId, "retry-key"));
+        await context.SaveChangesAsync();
+
+        context.AllocationRuns.Add(CreateAllocationRun(seeded.CourseId, seeded.StudentUserId, "retry-key"));
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        AssertSqlErrorNumber(exception, 2601, 2627);
+    }
+
+    [RequiresDockerFact]
+    public async Task AllocationRunItemRejectsDuplicateApplicationForSameRun()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Submitted);
+        await using var database = seeded.Database;
+        long runId;
+        await using (var context = database.CreateContext())
+        {
+            var run = CreateAllocationRun(seeded.CourseId, seeded.StudentUserId, "run-item-key");
+            context.AllocationRuns.Add(run);
+            await context.SaveChangesAsync();
+            runId = run.RunId;
+            context.AllocationRunItems.Add(CreateRunItem(runId, seeded.ApplicationId));
+            await context.SaveChangesAsync();
+        }
+
+        await using var secondContext = database.CreateContext();
+        secondContext.AllocationRunItems.Add(CreateRunItem(runId, seeded.ApplicationId));
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => secondContext.SaveChangesAsync());
+
+        AssertSqlErrorNumber(exception, 2601, 2627);
+    }
+
+    [RequiresDockerFact]
+    public async Task ApplicationAllocationRejectsDuplicateCurrentResultForApplication()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Submitted);
+        await using var database = seeded.Database;
+        await using (var context = database.CreateContext())
+        {
+            context.ApplicationAllocations.Add(CreateCurrentAllocation(seeded.ApplicationId, seeded.CourseId));
+            await context.SaveChangesAsync();
+        }
+
+        await using var secondContext = database.CreateContext();
+        secondContext.ApplicationAllocations.Add(CreateCurrentAllocation(seeded.ApplicationId, seeded.CourseId));
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => secondContext.SaveChangesAsync());
+
+        AssertSqlErrorNumber(exception, 2601, 2627);
     }
 
     [RequiresDockerFact]
@@ -175,6 +282,49 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
             SubmittedUtc = status == AdmissionStatus.Draft ? null : now
         };
     }
+
+    private static AllocationRun CreateAllocationRun(int courseId, string actorUserId, string idempotencyKey)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return new AllocationRun
+        {
+            CourseId = courseId,
+            TriggeredByUserId = actorUserId,
+            StartedUtc = now,
+            CompletedUtc = now,
+            Mode = AllocationRunMode.Committed,
+            SeatPlanVersion = new byte[8],
+            IdempotencyKey = idempotencyKey,
+            InputFingerprint = new string('a', 64),
+            InputSnapshotSummary = "{}",
+            ResultSummary = "{}"
+        };
+    }
+
+    private static AllocationRunItem CreateRunItem(long runId, long applicationId) => new()
+    {
+        RunId = runId,
+        ApplicationId = applicationId,
+        Category = ApplicantCategory.General,
+        MeritScore = 80m,
+        RankingTimestampUtc = DateTimeOffset.UtcNow,
+        OverallMeritRank = 1,
+        Outcome = AllocationOutcome.Allocated,
+        SeatPool = AllocationSeatPool.Open
+    };
+
+    private static ApplicationAllocation CreateCurrentAllocation(long applicationId, int courseId) => new()
+    {
+        ApplicationId = applicationId,
+        CourseId = courseId,
+        ApplicantCategory = ApplicantCategory.General,
+        Outcome = AllocationOutcome.Allocated,
+        SeatPool = AllocationSeatPool.Open,
+        OverallMeritRank = 1,
+        UpdatedUtc = DateTimeOffset.UtcNow,
+        OfferDeadlineUtc = DateTimeOffset.UtcNow.AddDays(7),
+        OfferResponse = AllocationOfferResponse.Pending
+    };
 
     private static void AssertSqlErrorNumber(DbUpdateException exception, params int[] expectedNumbers)
     {

@@ -17,7 +17,7 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -30,6 +30,22 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("ApplicationId"));
 
+                    b.Property<string>("ApplicantCategory")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<bool>("CategoryVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("CategoryVerifiedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTimeOffset?>("CategoryVerifiedUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<int>("CourseId")
                         .HasColumnType("int");
 
@@ -37,6 +53,10 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetimeoffset")
                         .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<decimal?>("MeritScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
 
                     b.Property<string>("PersonalStatement")
                         .HasMaxLength(4000)
@@ -66,6 +86,11 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
                     b.HasKey("ApplicationId");
 
+                    b.HasAlternateKey("ApplicationId", "CourseId")
+                        .HasName("AK_AdmissionApplications_ApplicationId_CourseId");
+
+                    b.HasIndex("CategoryVerifiedByUserId");
+
                     b.HasIndex("CourseId", "Status");
 
                     b.HasIndex("Status", "CreatedUtc");
@@ -76,9 +101,311 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("StudentUserId", "CreatedUtc");
 
+                    b.HasIndex("CourseId", "Status", "MeritScore", "SubmittedUtc", "ApplicationId")
+                        .HasDatabaseName("IX_AdmissionApplications_CourseId_Status_MeritScore_SubmittedUtc_ApplicationId");
+
                     b.ToTable("AdmissionApplications", null, t =>
                         {
+                            t.HasCheckConstraint("CK_AdmissionApplications_ApplicantCategory", "[ApplicantCategory] IS NULL OR [ApplicantCategory] IN ('General', 'OBC', 'SC', 'ST', 'EWS')");
+
+                            t.HasCheckConstraint("CK_AdmissionApplications_CategoryReviewerPair", "([CategoryVerifiedByUserId] IS NULL AND [CategoryVerifiedUtc] IS NULL) OR ([CategoryVerifiedByUserId] IS NOT NULL AND [CategoryVerifiedUtc] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_AdmissionApplications_MeritScore", "[MeritScore] IS NULL OR ([MeritScore] >= 0 AND [MeritScore] <= 100)");
+
                             t.HasCheckConstraint("CK_AdmissionApplications_Status", "[Status] IN ('Draft', 'Submitted', 'UnderReview', 'Approved', 'Rejected', 'Withdrawn')");
+
+                            t.HasCheckConstraint("CK_AdmissionApplications_VerifiedCategoryAndScore", "[CategoryVerified] = 0 OR ([ApplicantCategory] IS NOT NULL AND [MeritScore] IS NOT NULL AND [CategoryVerifiedByUserId] IS NOT NULL AND [CategoryVerifiedUtc] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.AllocationPromotionAudit", b =>
+                {
+                    b.Property<long>("AuditId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("AuditId"));
+
+                    b.Property<string>("ActorUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("CourseId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PriorWaitlistRank")
+                        .HasColumnType("int");
+
+                    b.Property<long>("PromotedApplicationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("PromotedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long>("ReleasedApplicationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("RunId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SeatPool")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("AuditId");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("PromotedApplicationId");
+
+                    b.HasIndex("ReleasedApplicationId");
+
+                    b.HasIndex("CourseId", "PromotedUtc")
+                        .HasDatabaseName("IX_AllocationPromotionAudit_CourseId_PromotedUtc");
+
+                    b.HasIndex("RunId", "PromotedApplicationId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AllocationPromotionAudit_RunId_PromotedApplicationId");
+
+                    b.ToTable("AllocationPromotionAudit", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AllocationPromotionAudit_PriorWaitlistRank", "[PriorWaitlistRank] > 0");
+
+                            t.HasCheckConstraint("CK_AllocationPromotionAudit_SeatPool", "[SeatPool] IN ('Open', 'OBC', 'SC', 'ST', 'EWS')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.AllocationRun", b =>
+                {
+                    b.Property<long>("RunId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RunId"));
+
+                    b.Property<int>("AllocatedCount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CompletedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("CourseId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EligibleCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("InputFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("InputSnapshotSummary")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<string>("ResultSummary")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("SeatPlanVersion")
+                        .IsRequired()
+                        .HasColumnType("binary(8)");
+
+                    b.Property<DateTimeOffset>("StartedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("TriggeredByUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("VacantSeatCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WaitlistedCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("RunId");
+
+                    b.HasIndex("TriggeredByUserId");
+
+                    b.HasIndex("CourseId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AllocationRuns_CourseId_IdempotencyKey");
+
+                    b.HasIndex("CourseId", "StartedUtc")
+                        .HasDatabaseName("IX_AllocationRuns_CourseId_StartedUtc");
+
+                    b.ToTable("AllocationRuns", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AllocationRuns_CompletedAfterStarted", "[CompletedUtc] >= [StartedUtc]");
+
+                            t.HasCheckConstraint("CK_AllocationRuns_Counts", "[EligibleCount] >= 0 AND [AllocatedCount] >= 0 AND [WaitlistedCount] >= 0 AND [VacantSeatCount] >= 0");
+
+                            t.HasCheckConstraint("CK_AllocationRuns_Mode", "[Mode] IN ('Committed', 'Promotion')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.AllocationRunItem", b =>
+                {
+                    b.Property<long>("RunId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ApplicationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int?>("CategoryWaitlistRank")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("MeritScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<int?>("OpenWaitlistRank")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<int>("OverallMeritRank")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("RankingTimestampUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SeatPool")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.HasKey("RunId", "ApplicationId");
+
+                    b.HasIndex("ApplicationId", "RunId")
+                        .HasDatabaseName("IX_AllocationRunItems_ApplicationId_RunId");
+
+                    b.ToTable("AllocationRunItems", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AllocationRunItems_Category", "[Category] IN ('General', 'OBC', 'SC', 'ST', 'EWS')");
+
+                            t.HasCheckConstraint("CK_AllocationRunItems_MeritScore", "[MeritScore] >= 0 AND [MeritScore] <= 100");
+
+                            t.HasCheckConstraint("CK_AllocationRunItems_Outcome", "[Outcome] IN ('Allocated', 'Waitlisted', 'Released')");
+
+                            t.HasCheckConstraint("CK_AllocationRunItems_PositiveRanks", "[OverallMeritRank] > 0 AND ([OpenWaitlistRank] IS NULL OR [OpenWaitlistRank] > 0) AND ([CategoryWaitlistRank] IS NULL OR [CategoryWaitlistRank] > 0)");
+
+                            t.HasCheckConstraint("CK_AllocationRunItems_SeatPool", "[SeatPool] IS NULL OR [SeatPool] IN ('Open', 'OBC', 'SC', 'ST', 'EWS')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.ApplicationAllocation", b =>
+                {
+                    b.Property<long>("ApplicationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("CategoryWaitlistRank")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ApplicantCategory")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int>("CourseId")
+                        .HasColumnType("int");
+
+                    b.Property<long?>("LastRunId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("OfferDeadlineUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("OfferResponse")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int?>("OpenWaitlistRank")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<int>("OverallMeritRank")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("SeatPool")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("ApplicationId");
+
+                    b.HasIndex("LastRunId");
+
+                    b.HasIndex("ApplicationId", "CourseId")
+                        .IsUnique();
+
+                    b.HasIndex("CourseId", "OpenWaitlistRank")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ApplicationAllocations_CourseId_OpenWaitlistRank")
+                        .HasFilter("[Outcome] = 'Waitlisted' AND [OpenWaitlistRank] IS NOT NULL");
+
+                    b.HasIndex("CourseId", "ApplicantCategory", "CategoryWaitlistRank")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ApplicationAllocations_CourseId_Category_CategoryWaitlistRank")
+                        .HasFilter("[Outcome] = 'Waitlisted' AND [CategoryWaitlistRank] IS NOT NULL");
+
+                    b.HasIndex("CourseId", "Outcome", "ApplicantCategory", "CategoryWaitlistRank")
+                        .HasDatabaseName("IX_ApplicationAllocations_CourseId_Outcome_Category_CategoryWaitlistRank");
+
+                    b.HasIndex("CourseId", "Outcome", "SeatPool", "OpenWaitlistRank")
+                        .HasDatabaseName("IX_ApplicationAllocations_CourseId_Outcome_SeatPool_OpenWaitlistRank");
+
+                    b.ToTable("ApplicationAllocations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ApplicationAllocations_ApplicantCategory", "[ApplicantCategory] IN ('General', 'OBC', 'SC', 'ST', 'EWS')");
+
+                            t.HasCheckConstraint("CK_ApplicationAllocations_OfferResponse", "[OfferResponse] IS NULL OR [OfferResponse] IN ('Pending', 'Accepted', 'Declined', 'Expired')");
+
+                            t.HasCheckConstraint("CK_ApplicationAllocations_OfferState", "([Outcome] = 'Allocated' AND [SeatPool] IS NOT NULL AND [OfferDeadlineUtc] IS NOT NULL AND [OfferResponse] IN ('Pending', 'Accepted')) OR ([Outcome] = 'Waitlisted' AND [SeatPool] IS NULL AND [OfferDeadlineUtc] IS NULL AND [OfferResponse] IS NULL) OR ([Outcome] = 'Released' AND [SeatPool] IS NULL)");
+
+                            t.HasCheckConstraint("CK_ApplicationAllocations_Outcome", "[Outcome] IN ('Allocated', 'Waitlisted', 'Released')");
+
+                            t.HasCheckConstraint("CK_ApplicationAllocations_PositiveRanks", "[OverallMeritRank] > 0 AND ([OpenWaitlistRank] IS NULL OR [OpenWaitlistRank] > 0) AND ([CategoryWaitlistRank] IS NULL OR [CategoryWaitlistRank] > 0)");
+
+                            t.HasCheckConstraint("CK_ApplicationAllocations_SeatPool", "[SeatPool] IS NULL OR [SeatPool] IN ('Open', 'OBC', 'SC', 'ST', 'EWS')");
+
+                            t.HasCheckConstraint("CK_ApplicationAllocations_WaitlistRanks", "([Outcome] <> 'Waitlisted' AND [OpenWaitlistRank] IS NULL AND [CategoryWaitlistRank] IS NULL) OR ([Outcome] = 'Waitlisted' AND [OpenWaitlistRank] IS NOT NULL)");
                         });
                 });
 
@@ -181,6 +508,45 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.ToTable("Courses", null, t =>
                         {
                             t.HasCheckConstraint("CK_Courses_DurationMonths", "[DurationMonths] IS NULL OR [DurationMonths] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.CourseSeatPlan", b =>
+                {
+                    b.Property<int>("CourseId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EWSSeats")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OBCSeats")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OpenSeats")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("SCSeats")
+                        .HasColumnType("int");
+
+                    b.Property<int>("STSeats")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TotalSeats")
+                        .HasColumnType("int");
+
+                    b.HasKey("CourseId");
+
+                    b.ToTable("CourseSeatPlans", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CourseSeatPlans_NonnegativeSeats", "[TotalSeats] >= 0 AND [OpenSeats] >= 0 AND [OBCSeats] >= 0 AND [SCSeats] >= 0 AND [STSeats] >= 0 AND [EWSSeats] >= 0");
+
+                            t.HasCheckConstraint("CK_CourseSeatPlans_TotalSeatsMatchPools", "[TotalSeats] = [OpenSeats] + [OBCSeats] + [SCSeats] + [STSeats] + [EWSSeats]");
                         });
                 });
 
@@ -464,6 +830,11 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("EduFlow.Application.Domain.AdmissionApplication", b =>
                 {
+                    b.HasOne("EduFlow.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryVerifiedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("EduFlow.Application.Domain.Course", "Course")
                         .WithMany()
                         .HasForeignKey("CourseId")
@@ -479,6 +850,110 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.Navigation("Course");
                 });
 
+            modelBuilder.Entity("EduFlow.Application.Domain.AllocationPromotionAudit", b =>
+                {
+                    b.HasOne("EduFlow.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Application.Domain.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Application.Domain.AdmissionApplication", "PromotedApplication")
+                        .WithMany()
+                        .HasForeignKey("PromotedApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Application.Domain.AdmissionApplication", "ReleasedApplication")
+                        .WithMany()
+                        .HasForeignKey("ReleasedApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Application.Domain.AllocationRun", "Run")
+                        .WithMany("Promotions")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Course");
+
+                    b.Navigation("PromotedApplication");
+
+                    b.Navigation("ReleasedApplication");
+
+                    b.Navigation("Run");
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.AllocationRun", b =>
+                {
+                    b.HasOne("EduFlow.Application.Domain.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("TriggeredByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Course");
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.AllocationRunItem", b =>
+                {
+                    b.HasOne("EduFlow.Application.Domain.AdmissionApplication", "Application")
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Application.Domain.AllocationRun", "Run")
+                        .WithMany("Items")
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Application");
+
+                    b.Navigation("Run");
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.ApplicationAllocation", b =>
+                {
+                    b.HasOne("EduFlow.Application.Domain.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Application.Domain.AllocationRun", "LastRun")
+                        .WithMany()
+                        .HasForeignKey("LastRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EduFlow.Application.Domain.AdmissionApplication", "Application")
+                        .WithOne()
+                        .HasForeignKey("EduFlow.Application.Domain.ApplicationAllocation", "ApplicationId", "CourseId")
+                        .HasPrincipalKey("EduFlow.Application.Domain.AdmissionApplication", "ApplicationId", "CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Application");
+
+                    b.Navigation("Course");
+
+                    b.Navigation("LastRun");
+                });
+
             modelBuilder.Entity("EduFlow.Application.Domain.ApplicationStatusHistory", b =>
                 {
                     b.HasOne("EduFlow.Application.Domain.AdmissionApplication", null)
@@ -492,6 +967,17 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ChangedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.CourseSeatPlan", b =>
+                {
+                    b.HasOne("EduFlow.Application.Domain.Course", "Course")
+                        .WithOne("SeatPlan")
+                        .HasForeignKey("EduFlow.Application.Domain.CourseSeatPlan", "CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Course");
                 });
 
             modelBuilder.Entity("EduFlow.Application.Domain.StudentProfile", b =>
@@ -557,6 +1043,18 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("EduFlow.Application.Domain.AdmissionApplication", b =>
                 {
                     b.Navigation("StatusHistory");
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.AllocationRun", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("Promotions");
+                });
+
+            modelBuilder.Entity("EduFlow.Application.Domain.Course", b =>
+                {
+                    b.Navigation("SeatPlan");
                 });
 #pragma warning restore 612, 618
         }
