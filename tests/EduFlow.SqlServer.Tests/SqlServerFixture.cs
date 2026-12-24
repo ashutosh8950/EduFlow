@@ -23,7 +23,19 @@ public sealed class SqlServerFixture : IAsyncLifetime
         container = new Lazy<Task<MsSqlContainer>>(StartContainerAsync);
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public Task InitializeAsync()
+    {
+        var probeResult = DockerAvailability.ProbeResult;
+        if (DockerAvailability.Decide(
+                probeResult.Available,
+                DockerAvailability.IsCi,
+                DockerAvailability.IsDockerRequired) == DockerAvailabilityDecision.Fail)
+        {
+            throw new InvalidOperationException(DockerAvailability.GetRequiredFailureMessage(probeResult));
+        }
+
+        return Task.CompletedTask;
+    }
 
     public async Task<SqlTestDatabase> CreateDatabaseAsync()
     {

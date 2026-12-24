@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Docker.DotNet;
 using Xunit;
 
 namespace EduFlow.SqlServer.Tests;
@@ -8,57 +8,83 @@ public sealed class RequiresDockerFactAttribute : FactAttribute
 {
     public RequiresDockerFactAttribute()
     {
-        if (!DockerAvailability.IsAvailable)
+        var probeResult = DockerAvailability.ProbeResult;
+        var decision = DockerAvailability.Decide(
+            probeResult.Available,
+            DockerAvailability.IsCi,
+            DockerAvailability.IsDockerRequired);
+
+        if (decision == DockerAvailabilityDecision.Skip)
         {
-            Skip = "Docker CLI or daemon is unavailable; SQL Server integration test skipped.";
+            Skip = DockerAvailability.GetSkipMessage(probeResult);
         }
+    }
+}
+
+internal enum DockerAvailabilityDecision
+{
+    Run,
+    Skip,
+    Fail
+}
+
+internal static class DockerAvailabilityPolicy
+{
+    public static DockerAvailabilityDecision Decide(bool available, bool isCi, bool isRequired)
+    {
+        if (available)
+        {
+            return DockerAvailabilityDecision.Run;
+        }
+
+        return isCi || isRequired
+            ? DockerAvailabilityDecision.Fail
+            : DockerAvailabilityDecision.Skip;
     }
 }
 
 internal static class DockerAvailability
 {
-    private static readonly Lazy<bool> IsAvailableValue = new(CheckAvailability);
+    private static readonly Lazy<DockerProbeResult> ProbeResultValue = new(CheckAvailability);
 
-    public static bool IsAvailable => IsAvailableValue.Value;
+    public static DockerProbeResult ProbeResult => ProbeResultValue.Value;
+    public static bool IsCi => IsTrue(Environment.GetEnvironmentVariable("CI"));
+    public static bool IsDockerRequired => IsTrue(Environment.GetEnvironmentVariable("EDUFLOW_REQUIRE_DOCKER"));
 
-    private static bool CheckAvailability()
+    public static DockerAvailabilityDecision Decide(bool available, bool isCi, bool isRequired) =>
+        DockerAvailabilityPolicy.Decide(available, isCi, isRequired);
+
+    public static string GetSkipMessage(DockerProbeResult probeResult) =>
+        $"Docker API is unavailable after two probes; SQL Server integration test skipped. {probeResult.Diagnostics}";
+
+    public static string GetRequiredFailureMessage(DockerProbeResult probeResult) =>
+        $"Docker is required for SQL Server integration tests but the Docker API is unavailable. " +
+        $"CI={IsCi}; EDUFLOW_REQUIRE_DOCKER={IsDockerRequired}. {probeResult.Diagnostics}";
+
+    private static DockerProbeResult CheckAvailability()
     {
-        try
+        var diagnostics = new List<string>();
+        for (var attempt = 1; attempt <= 2; attempt++)
         {
-            using var process = new Process
+            try
             {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = "docker",
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                }
-            };
-            process.StartInfo.ArgumentList.Add("info");
-            process.StartInfo.ArgumentList.Add("--format");
-            process.StartInfo.ArgumentList.Add("{{.ServerVersion}}");
-
-            if (!process.Start())
-            {
-                return false;
+                using var client = new DockerClientBuilder()
+                    .WithTimeout(TimeSpan.FromSeconds(30))
+                    .Build();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                client.System.PingAsync(timeout.Token).GetAwaiter().GetResult();
+                return new DockerProbeResult(true, $"Docker API ping succeeded on attempt {attempt}/2.");
             }
-
-            var standardOutput = process.StandardOutput.ReadToEndAsync();
-            var standardError = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(5_000))
+            catch (Exception exception)
             {
-                process.Kill(entireProcessTree: true);
-                return false;
+                diagnostics.Add($"Attempt {attempt}/2: {exception.GetType().Name}: {exception.Message}");
             }
+        }
 
-            Task.WaitAll(standardOutput, standardError);
-            return process.ExitCode == 0;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
+        return new DockerProbeResult(false, string.Join(" ", diagnostics));
     }
+
+    private static bool IsTrue(string? value) => bool.TryParse(value, out var parsed) && parsed;
 }
+
+internal sealed record DockerProbeResult(bool Available, string Diagnostics);
