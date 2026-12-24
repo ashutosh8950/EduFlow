@@ -5,9 +5,15 @@ namespace EduFlow.Application.Services;
 public interface ISeatAllocationRepository
 {
     Task<CourseSeatPlan?> GetSeatPlanAsync(int courseId, CancellationToken cancellationToken);
+    Task<bool> CourseExistsAsync(int courseId, CancellationToken cancellationToken);
+    Task<bool> HasPublishedAllocationAsync(int courseId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AdmissionApplication>> GetApprovedApplicationsAsync(int courseId, CancellationToken cancellationToken);
+    Task<AdmissionApplication?> GetApplicationAsync(long applicationId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ApplicationAllocation>> GetCurrentAllocationsAsync(int courseId, CancellationToken cancellationToken);
     Task<AllocationRun?> GetRunAsync(long runId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AllocationRun>> GetRunHistoryAsync(int courseId, int take, CancellationToken cancellationToken);
     Task<bool> SaveSeatPlanAsync(CourseSeatPlan seatPlan, byte[] originalRowVersion, CancellationToken cancellationToken);
+    Task<bool> CreateSeatPlanAsync(CourseSeatPlan seatPlan, CancellationToken cancellationToken);
+    Task<bool> SaveMeritReviewAsync(AdmissionApplication application, byte[] originalRowVersion, CancellationToken cancellationToken);
     Task AddRunAsync(AllocationRun run, CancellationToken cancellationToken);
 }

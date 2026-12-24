@@ -227,6 +227,73 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
         Assert.Equal("First update", persisted.PersonalStatement);
     }
 
+    [RequiresDockerFact]
+    public async Task CourseSeatPlanRowVersionRejectsStaleUpdate()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        await using var firstContext = database.CreateContext();
+        await using var secondContext = database.CreateContext();
+        firstContext.CourseSeatPlans.Add(new CourseSeatPlan
+        {
+            CourseId = seeded.CourseId,
+            TotalSeats = 0,
+            OpenSeats = 0,
+            OBCSeats = 0,
+            SCSeats = 0,
+            STSeats = 0,
+            EWSSeats = 0
+        });
+        await firstContext.SaveChangesAsync();
+        var firstPlan = await firstContext.CourseSeatPlans.SingleAsync(plan => plan.CourseId == seeded.CourseId);
+        var stalePlan = await secondContext.CourseSeatPlans.SingleAsync(plan => plan.CourseId == seeded.CourseId);
+        var firstVersion = firstPlan.RowVersion.ToArray();
+        var staleVersion = stalePlan.RowVersion.ToArray();
+
+        firstPlan.TotalSeats = 1;
+        firstPlan.OpenSeats = 1;
+        Assert.True(await new SeatAllocationRepository(firstContext)
+            .SaveSeatPlanAsync(firstPlan, firstVersion, CancellationToken.None));
+
+        stalePlan.TotalSeats = 2;
+        stalePlan.OpenSeats = 2;
+        Assert.False(await new SeatAllocationRepository(secondContext)
+            .SaveSeatPlanAsync(stalePlan, staleVersion, CancellationToken.None));
+
+        await using var verifyContext = database.CreateContext();
+        var persisted = await verifyContext.CourseSeatPlans.SingleAsync(plan => plan.CourseId == seeded.CourseId);
+        Assert.Equal(1, persisted.TotalSeats);
+        Assert.Equal(1, persisted.OpenSeats);
+    }
+
+    [RequiresDockerFact]
+    public async Task CourseCreatedAfterMigrationGetsSeatPlanOnFirstUpdate()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+
+        Assert.Empty(await context.CourseSeatPlans
+            .Where(plan => plan.CourseId == seeded.CourseId)
+            .ToListAsync());
+
+        var service = new SeatAllocationService(
+            new SeatAllocationRepository(context),
+            new AdmissionApplicationRepository(context),
+            new SeatAllocationEngine(),
+            TimeProvider.System);
+        var result = await service.UpdateSeatPlanAsync(
+            new AllocationActor(seeded.StudentUserId, new HashSet<string>([RoleNames.Administrator], StringComparer.Ordinal)),
+            seeded.CourseId,
+            new CourseSeatPlanInput(5, 2, 1, 1, 0, 1, null),
+            CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        var persisted = await context.CourseSeatPlans.SingleAsync(plan => plan.CourseId == seeded.CourseId);
+        Assert.Equal(5, persisted.TotalSeats);
+        Assert.Equal(2, persisted.OpenSeats);
+    }
+
     private async Task<SeededDatabase> CreateSeededDatabaseAsync(AdmissionStatus status)
     {
         var database = await fixture.CreateDatabaseAsync();

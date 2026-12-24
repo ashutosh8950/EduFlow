@@ -1,0 +1,481 @@
+using System.Collections.Immutable;
+using EduFlow.Application.Allocation;
+using EduFlow.Application.Domain;
+using EduFlow.Application.Services;
+using EduFlow.Infrastructure.Identity;
+using EduFlow.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace EduFlow.Tests;
+
+public sealed class SeatAllocationServiceTests
+{
+    private static readonly AllocationActor Administrator = Actor(RoleNames.Administrator);
+    private static readonly AllocationActor Officer = Actor(RoleNames.AdmissionsOfficer);
+    private static readonly AllocationActor Student = Actor(RoleNames.Student);
+    private static readonly DateTimeOffset FixedUtcNow = new(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(-1, 0, 0, 0, 0, 0)]
+    [InlineData(2, 1, 0, 0, 0, 0)]
+    public async Task SeatPlanUpdateRejectsNegativeCountsAndQuotaSumMismatch(
+        int total,
+        int open,
+        int obc,
+        int sc,
+        int st,
+        int ews)
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        var service = CreateService(context);
+
+        var result = await service.UpdateSeatPlanAsync(
+            Administrator,
+            fixture.Course.CourseId,
+            new CourseSeatPlanInput(total, open, obc, sc, st, ews, []),
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.NotEmpty(result.Error!);
+        var persisted = await context.CourseSeatPlans.SingleAsync(plan => plan.CourseId == fixture.Course.CourseId);
+        Assert.Equal(0, persisted.TotalSeats);
+        Assert.Equal(0, persisted.OpenSeats);
+    }
+
+    [Fact]
+    public async Task AdministratorCanUpdateSeatPlanWithValidAbsoluteQuotas()
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        var service = CreateService(context);
+        var plan = await context.CourseSeatPlans.SingleAsync(item => item.CourseId == fixture.Course.CourseId);
+
+        var result = await service.UpdateSeatPlanAsync(
+            Administrator,
+            fixture.Course.CourseId,
+            new CourseSeatPlanInput(5, 2, 1, 1, 0, 1, plan.RowVersion),
+            CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, result.Value!.OpenSeats);
+        Assert.Equal(1, result.Value.OBCSeats);
+        Assert.Equal(1, result.Value.SCSeats);
+        Assert.Equal(1, result.Value.EWSSeats);
+    }
+
+    [Fact]
+    public async Task SeatPlanUpdateIsRejectedAfterPublishedRun()
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        AddCommittedRun(context, fixture.Course.CourseId, fixture.UserId);
+        var plan = await context.CourseSeatPlans.SingleAsync(item => item.CourseId == fixture.Course.CourseId);
+
+        var result = await CreateService(context).UpdateSeatPlanAsync(
+            Administrator,
+            fixture.Course.CourseId,
+            new CourseSeatPlanInput(1, 1, 0, 0, 0, 0, plan.RowVersion),
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("locked", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, (await context.CourseSeatPlans.SingleAsync()).TotalSeats);
+    }
+
+    [Fact]
+    public async Task ReadingMissingSeatPlanReturnsUnconfiguredZerosWithoutWriting()
+    {
+        var fixture = await CreateCourseWithoutPlanAsync();
+        await using var context = fixture.Context;
+        var service = CreateService(context);
+
+        var result = await service.GetSeatPlanAsync(Administrator, fixture.Course.CourseId, CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(0, result.Value!.TotalSeats);
+        Assert.Equal(0, result.Value.OpenSeats);
+        Assert.False(result.Value.IsConfigured);
+        Assert.Empty(result.Value.RowVersion);
+        Assert.Equal(0, await context.CourseSeatPlans.CountAsync());
+    }
+
+    [Fact]
+    public async Task UpdatingMissingSeatPlanCreatesIt()
+    {
+        var fixture = await CreateCourseWithoutPlanAsync();
+        await using var context = fixture.Context;
+
+        var result = await CreateService(context).UpdateSeatPlanAsync(
+            Administrator,
+            fixture.Course.CourseId,
+            new CourseSeatPlanInput(5, 2, 1, 1, 0, 1, null),
+            CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Value!.IsConfigured);
+        var persisted = await context.CourseSeatPlans.SingleAsync();
+        Assert.Equal(5, persisted.TotalSeats);
+        Assert.Equal(2, persisted.OpenSeats);
+    }
+
+    [Fact]
+    public async Task UpdatingMissingSeatPlanWithExistingConcurrentPlanReturnsConflict()
+    {
+        var fixture = await CreateCourseWithoutPlanAsync();
+        await using var context = fixture.Context;
+        context.CourseSeatPlans.Add(new CourseSeatPlan
+        {
+            CourseId = fixture.Course.CourseId,
+            TotalSeats = 1,
+            OpenSeats = 1
+        });
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).UpdateSeatPlanAsync(
+            Administrator,
+            fixture.Course.CourseId,
+            new CourseSeatPlanInput(5, 5, 0, 0, 0, 0, null),
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.True(result.Conflict);
+        Assert.Equal(1, (await context.CourseSeatPlans.SingleAsync()).TotalSeats);
+    }
+
+    [Fact]
+    public async Task StudentCanDeclareCategoryOnlyOnOwnEditableDraft()
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        var draft = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Draft);
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).DeclareCategoryAsync(
+            new AllocationActor(fixture.UserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal)),
+            draft.ApplicationId,
+            ApplicantCategory.OBC,
+            draft.RowVersion,
+            CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        var persisted = await context.AdmissionApplications.SingleAsync(application => application.ApplicationId == draft.ApplicationId);
+        Assert.Equal(ApplicantCategory.OBC, persisted.ApplicantCategory);
+        Assert.False(persisted.CategoryVerified);
+        Assert.Null(persisted.CategoryVerifiedByUserId);
+        Assert.Null(persisted.CategoryVerifiedUtc);
+        Assert.Null(persisted.MeritScore);
+        Assert.Equal(FixedUtcNow, persisted.UpdatedUtc);
+    }
+
+    [Fact]
+    public async Task StudentCannotDeclareCategoryForAnotherStudentsDraft()
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        var otherStudentId = AddUser(context, "other-student");
+        var draft = AddApplication(context, otherStudentId, fixture.Course.CourseId, AdmissionStatus.Draft);
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).DeclareCategoryAsync(
+            Student,
+            draft.ApplicationId,
+            ApplicantCategory.SC,
+            draft.RowVersion,
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Null((await context.AdmissionApplications.SingleAsync()).ApplicantCategory);
+    }
+
+    [Theory]
+    [InlineData(-0.01)]
+    [InlineData(100.01)]
+    [InlineData(50.001)]
+    public async Task MeritReviewRejectsInvalidScores(decimal score)
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        var application = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved);
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).SetMeritReviewAsync(
+            Officer,
+            application.ApplicationId,
+            ApplicantCategory.General,
+            score,
+            application.RowVersion,
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Null((await context.AdmissionApplications.SingleAsync()).MeritScore);
+    }
+
+    [Fact]
+    public async Task MeritReviewOnlyAppliesToApprovedApplications()
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        var application = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Submitted);
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).SetMeritReviewAsync(
+            Officer,
+            application.ApplicationId,
+            ApplicantCategory.General,
+            80m,
+            application.RowVersion,
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Null((await context.AdmissionApplications.SingleAsync()).MeritScore);
+    }
+
+    [Fact]
+    public async Task MeritReviewRecordsVerifierAndTimeForApprovedApplication()
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        var application = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved);
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).SetMeritReviewAsync(
+            Officer,
+            application.ApplicationId,
+            ApplicantCategory.OBC,
+            100m,
+            application.RowVersion,
+            CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(Officer.UserId, result.Value!.VerifiedByUserId);
+        Assert.Equal(FixedUtcNow, result.Value.VerifiedUtc);
+        Assert.Equal(100m, result.Value.MeritScore);
+        Assert.True(result.Value.CategoryVerified);
+    }
+
+    [Fact]
+    public async Task MeritReviewIsRejectedAfterPublishedRun()
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        var application = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved);
+        await context.SaveChangesAsync();
+        AddCommittedRun(context, fixture.Course.CourseId, fixture.UserId);
+
+        var result = await CreateService(context).SetMeritReviewAsync(
+            Administrator,
+            application.ApplicationId,
+            ApplicantCategory.General,
+            80m,
+            application.RowVersion,
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("locked", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Null((await context.AdmissionApplications.SingleAsync()).MeritScore);
+    }
+
+    [Fact]
+    public async Task PreviewExcludesUnreadyApprovedApplicationsAndStoresNothing()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(2, 1, 1, 0, 0, 0));
+        await using var context = fixture.Context;
+        var ready = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.OBC, verified: true, score: 90m);
+        var unverified = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: false, score: null);
+        var missingCategory = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            category: null, verified: false, score: 70m);
+        var missingScore = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: null);
+        var submitted = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Submitted,
+            ApplicantCategory.General, verified: true, score: 100m);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+
+        var allocationCountBefore = await context.ApplicationAllocations.CountAsync();
+        var runCountBefore = await context.AllocationRuns.CountAsync();
+        var itemCountBefore = await context.AllocationRunItems.CountAsync();
+        var preview = await service.PreviewAsync(Officer, fixture.Course.CourseId, CancellationToken.None);
+
+        Assert.True(preview.Succeeded);
+        Assert.Equal([ready.ApplicationId], preview.Value!.Result.Applicants.Select(item => item.ApplicationId));
+        var exclusions = preview.Value.ExcludedApprovedApplications.ToDictionary(item => item.ApplicationId, item => item.Reasons);
+        Assert.Equal(3, exclusions.Count);
+        Assert.Contains(AllocationPreviewExclusionReason.CategoryNotVerified, exclusions[unverified.ApplicationId]);
+        Assert.Contains(AllocationPreviewExclusionReason.MissingMeritScore, exclusions[unverified.ApplicationId]);
+        Assert.Contains(AllocationPreviewExclusionReason.MissingCategory, exclusions[missingCategory.ApplicationId]);
+        Assert.Contains(AllocationPreviewExclusionReason.MissingMeritScore, exclusions[missingScore.ApplicationId]);
+        Assert.DoesNotContain(submitted.ApplicationId, exclusions.Keys);
+        Assert.Equal(allocationCountBefore, await context.ApplicationAllocations.CountAsync());
+        Assert.Equal(runCountBefore, await context.AllocationRuns.CountAsync());
+        Assert.Equal(itemCountBefore, await context.AllocationRunItems.CountAsync());
+
+        var expected = new SeatAllocationEngine().Allocate(new SeatAllocationInput(
+            new SeatAllocationSeatPlan(2, 1, 1, 0, 0, 0),
+            [
+                new SeatAllocationCandidate(ready.ApplicationId, AdmissionStatus.Approved, ApplicantCategory.OBC, true, 90m, ready.SubmittedUtc, ready.CreatedUtc),
+                new SeatAllocationCandidate(unverified.ApplicationId, AdmissionStatus.Approved, ApplicantCategory.General, false, null, unverified.SubmittedUtc, unverified.CreatedUtc),
+                new SeatAllocationCandidate(missingCategory.ApplicationId, AdmissionStatus.Approved, null, false, 70m, missingCategory.SubmittedUtc, missingCategory.CreatedUtc),
+                new SeatAllocationCandidate(missingScore.ApplicationId, AdmissionStatus.Approved, ApplicantCategory.General, true, null, missingScore.SubmittedUtc, missingScore.CreatedUtc)
+            ]));
+        Assert.Equal(expected.Applicants.ToArray(), preview.Value.Result.Applicants.ToArray());
+    }
+
+    [Fact]
+    public async Task PreviewWithoutConfiguredSeatPlanUsesZeroSeatsAndExplainsWhy()
+    {
+        var fixture = await CreateCourseWithPlanAsync();
+        await using var context = fixture.Context;
+        context.CourseSeatPlans.Remove(await context.CourseSeatPlans.SingleAsync());
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).PreviewAsync(Officer, fixture.Course.CourseId, CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(0, result.Value!.Result.SeatPlan.TotalSeats);
+        Assert.Contains("No seat plan", result.Value.SeatPlanMessage);
+    }
+
+    [Fact]
+    public async Task UpdatingMissingSeatPlanAfterPublishedRunIsLocked()
+    {
+        var fixture = await CreateCourseWithoutPlanAsync();
+        await using var context = fixture.Context;
+        AddCommittedRun(context, fixture.Course.CourseId, fixture.UserId);
+
+        var result = await CreateService(context).UpdateSeatPlanAsync(
+            Administrator,
+            fixture.Course.CourseId,
+            new CourseSeatPlanInput(1, 1, 0, 0, 0, 0, null),
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("locked", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(await context.CourseSeatPlans.ToListAsync());
+    }
+
+    private static async Task<CourseFixture> CreateCourseWithPlanAsync(SeatAllocationSeatPlan? seatPlan = null)
+    {
+        var fixture = await CreateCourseWithoutPlanAsync();
+        var context = fixture.Context;
+        seatPlan ??= new SeatAllocationSeatPlan(0, 0, 0, 0, 0, 0);
+        context.CourseSeatPlans.Add(new CourseSeatPlan
+        {
+            CourseId = fixture.Course.CourseId,
+            TotalSeats = seatPlan.TotalSeats,
+            OpenSeats = seatPlan.OpenSeats,
+            OBCSeats = seatPlan.OBCSeats,
+            SCSeats = seatPlan.SCSeats,
+            STSeats = seatPlan.STSeats,
+            EWSSeats = seatPlan.EWSSeats,
+            RowVersion = [1]
+        });
+        await context.SaveChangesAsync();
+        return fixture;
+    }
+
+    private static async Task<CourseFixture> CreateCourseWithoutPlanAsync()
+    {
+        var context = CreateDbContext();
+        var userId = AddUser(context, "student");
+        var course = new Course
+        {
+            Code = $"T-{Guid.NewGuid():N}"[..10],
+            Name = "Test course",
+            Description = "Course for seat allocation service tests",
+            DurationMonths = 12
+        };
+        context.Courses.Add(course);
+        await context.SaveChangesAsync();
+        return new CourseFixture(context, course, userId);
+    }
+
+    private static AdmissionApplication AddApplication(
+        ApplicationDbContext context,
+        string studentUserId,
+        int courseId,
+        AdmissionStatus status,
+        ApplicantCategory? category = null,
+        bool verified = false,
+        decimal? score = null)
+    {
+        var now = FixedUtcNow.AddMinutes(context.AdmissionApplications.Local.Count);
+        var application = new AdmissionApplication
+        {
+            StudentUserId = studentUserId,
+            CourseId = courseId,
+            Status = status,
+            ApplicantCategory = category,
+            CategoryVerified = verified,
+            MeritScore = score,
+            CategoryVerifiedByUserId = verified ? Officer.UserId : null,
+            CategoryVerifiedUtc = verified ? FixedUtcNow : null,
+            CreatedUtc = now,
+            SubmittedUtc = status == AdmissionStatus.Draft ? null : now
+        };
+        context.AdmissionApplications.Add(application);
+        return application;
+    }
+
+    private static void AddCommittedRun(ApplicationDbContext context, int courseId, string actorId)
+    {
+        context.AllocationRuns.Add(new AllocationRun
+        {
+            CourseId = courseId,
+            TriggeredByUserId = actorId,
+            StartedUtc = FixedUtcNow,
+            CompletedUtc = FixedUtcNow,
+            Mode = AllocationRunMode.Committed,
+            SeatPlanVersion = new byte[8],
+            IdempotencyKey = Guid.NewGuid().ToString("N"),
+            InputFingerprint = new string('a', 64),
+            InputSnapshotSummary = "{}",
+            ResultSummary = "{}"
+        });
+        context.SaveChanges();
+    }
+
+    private static string AddUser(ApplicationDbContext context, string prefix)
+    {
+        var userId = $"{prefix}-{Guid.NewGuid():N}";
+        var email = $"{userId}@example.invalid";
+        context.Users.Add(new ApplicationUser
+        {
+            Id = userId,
+            UserName = email,
+            NormalizedUserName = email.ToUpperInvariant(),
+            Email = email,
+            NormalizedEmail = email.ToUpperInvariant(),
+            FirstName = "Test",
+            LastName = prefix,
+            IsActive = true
+        });
+        context.SaveChanges();
+        return userId;
+    }
+
+    private static AllocationActor Actor(string role)
+    {
+        var userId = role == RoleNames.Student ? "student" : role.ToLowerInvariant();
+        return new AllocationActor(userId, new HashSet<string>([role], StringComparer.Ordinal));
+    }
+
+    private static SeatAllocationService CreateService(ApplicationDbContext context) => new(
+        new SeatAllocationRepository(context),
+        new AdmissionApplicationRepository(context),
+        new SeatAllocationEngine(),
+        new FixedTimeProvider(FixedUtcNow));
+
+    private static ApplicationDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ApplicationDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString())
+        .Options);
+
+    private sealed record CourseFixture(ApplicationDbContext Context, Course Course, string UserId);
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+}

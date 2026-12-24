@@ -1,6 +1,7 @@
 using EduFlow.Infrastructure.Identity;
 using EduFlow.Infrastructure.Persistence;
 using EduFlow.Application.Services;
+using EduFlow.Application.Allocation;
 using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http;
@@ -38,6 +39,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IAdmissionApplicationRepository, AdmissionApplicationRepository>();
         services.AddScoped<IAdmissionApplicationService, AdmissionApplicationService>();
         services.AddScoped<ISeatAllocationRepository, SeatAllocationRepository>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<SeatAllocationEngine>();
+        services.AddScoped<ISeatAllocationService, SeatAllocationService>();
         services.AddScoped<IStudentProfileService, StudentProfileService>();
 
         services.AddIdentity<ApplicationUser, IdentityRole>(options =>
