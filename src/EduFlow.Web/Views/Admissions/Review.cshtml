@@ -2,7 +2,7 @@
 @using EduFlow.Application.Domain
 @{ ViewData["Title"] = "Review application"; }
 <h1>Review @Model.Reference</h1><p>@Model.CourseCode — @Model.CourseName</p><p class="white-space-pre-line">@Model.PersonalStatement</p>
-<form asp-action="Review" method="post"><input asp-for="ApplicationId" type="hidden" /><input asp-for="RowVersion" type="hidden" /><input asp-for="Status" type="hidden" /><div asp-validation-summary="ModelOnly" class="text-danger"></div>
+<form asp-action="Review" method="post">@Html.AntiForgeryToken()<input asp-for="ApplicationId" type="hidden" /><input asp-for="RowVersion" type="hidden" /><input asp-for="Status" type="hidden" /><div asp-validation-summary="ModelOnly" class="text-danger"></div>
 <div class="mb-3"><label asp-for="ToStatus" class="form-label"></label><select asp-for="ToStatus" class="form-select">
 @foreach (var status in Model.AllowedTransitions)
 {

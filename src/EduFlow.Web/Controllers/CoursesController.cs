@@ -2,11 +2,15 @@ using EduFlow.Application.Services;
 using EduFlow.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace EduFlow.Web.Controllers;
 
 [Authorize(Policy = "AdministratorOnly")]
-public sealed class CoursesController(ICourseService courseService) : Controller
+public sealed class CoursesController(
+    ICourseService courseService,
+    ISeatAllocationService seatAllocationService,
+    ISeatAllocationRepository seatAllocationRepository) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -29,6 +33,83 @@ public sealed class CoursesController(ICourseService courseService) : Controller
         return course is null
             ? NotFound()
             : View(ToDetailsViewModel(course));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Seats(int id, CancellationToken cancellationToken)
+    {
+        if (id <= 0)
+        {
+            return NotFound();
+        }
+
+        var course = await courseService.GetByIdAsync(id, cancellationToken);
+        if (course is null)
+        {
+            return NotFound();
+        }
+
+        var actor = CurrentActor();
+        var planResult = await seatAllocationService.GetSeatPlanAsync(actor, id, cancellationToken);
+        if (!planResult.Succeeded || planResult.Value is null)
+        {
+            return NotFound();
+        }
+
+        return View(ToSeatPlanViewModel(
+            course,
+            planResult.Value,
+            await seatAllocationRepository.HasPublishedAllocationAsync(id, cancellationToken)));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Seats(int id, CourseSeatPlanViewModel model, CancellationToken cancellationToken)
+    {
+        if (id <= 0)
+        {
+            return NotFound();
+        }
+
+        var course = await courseService.GetByIdAsync(id, cancellationToken);
+        if (course is null)
+        {
+            return NotFound();
+        }
+
+        if (!ModelState.IsValid)
+        {
+            model.CourseId = id;
+            model.CourseCode = course.Code;
+            model.CourseName = course.Name;
+            return View(model);
+        }
+
+        var openSeats = model.GeneralSeats;
+        var result = await seatAllocationService.UpdateSeatPlanAsync(
+            CurrentActor(),
+            id,
+            new CourseSeatPlanInput(
+                model.TotalSeats,
+                openSeats,
+                model.OBCSeats,
+                model.SCSeats,
+                model.STSeats,
+                model.EWSSeats,
+                model.RowVersion),
+            cancellationToken);
+        if (!result.Succeeded || result.Value is null)
+        {
+            ModelState.AddModelError(string.Empty, result.Error ?? "The seat plan could not be saved.");
+            model.CourseId = id;
+            model.CourseCode = course.Code;
+            model.CourseName = course.Name;
+            model.IsLocked = result.Error?.Contains("locked", StringComparison.OrdinalIgnoreCase) == true;
+            return View(model);
+        }
+
+        TempData["SuccessMessage"] = "Seat plan saved.";
+        return RedirectToAction(nameof(Seats), new { id });
     }
 
     [HttpGet]
@@ -128,6 +209,30 @@ public sealed class CoursesController(ICourseService courseService) : Controller
     private static CourseDetailsViewModel ToDetailsViewModel(CourseDto course) => new(
         course.CourseId, course.Code, course.Name, course.Description, course.DurationMonths,
         course.IsActive, course.CreatedUtc, course.UpdatedUtc);
+
+    private AllocationActor CurrentActor() => new(
+        User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+        new HashSet<string>(User.Claims
+            .Where(claim => claim.Type == ClaimTypes.Role)
+            .Select(claim => claim.Value), StringComparer.Ordinal));
+
+    private static CourseSeatPlanViewModel ToSeatPlanViewModel(
+        CourseDto course,
+        CourseSeatPlanDto plan,
+        bool isLocked) => new()
+        {
+            CourseId = course.CourseId,
+            CourseCode = course.Code,
+            CourseName = course.Name,
+            TotalSeats = plan.TotalSeats,
+            OBCSeats = plan.OBCSeats,
+            SCSeats = plan.SCSeats,
+            STSeats = plan.STSeats,
+            EWSSeats = plan.EWSSeats,
+            RowVersion = plan.RowVersion,
+            IsConfigured = plan.IsConfigured,
+            IsLocked = isLocked
+        };
 }
 
 [ApiController]

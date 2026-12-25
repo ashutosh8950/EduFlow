@@ -12,6 +12,7 @@
 <div class="card profile-card">
     <div class="card-body p-4 p-md-5">
         <form asp-action="EditProfile" method="post">
+            @Html.AntiForgeryToken()
             <div asp-validation-summary="ModelOnly" class="text-danger mb-3" role="alert"></div>
             <div class="row g-3">
                 <div class="col-md-6">

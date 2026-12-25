@@ -1,0 +1,33 @@
+@model IReadOnlyList<EduFlow.Web.Models.AllocationCourseViewModel>
+@{
+    ViewData["Title"] = "Allocation courses";
+}
+
+<div class="page-heading">
+    <p class="eyebrow mb-2">Admissions workspace</p>
+    <h1 class="mb-2">Seat allocation</h1>
+    <p class="mb-0">Choose a course to preview, publish, or process expired offers.</p>
+</div>
+
+@if (Model.Count == 0)
+{
+    <div class="alert alert-info">No courses are available for allocation.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th scope="col">Code</th><th scope="col">Course</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+            <tbody>
+            @foreach (var course in Model)
+            {
+                <tr>
+                    <td>@course.Code</td>
+                    <td>@course.Name</td>
+                    <td class="text-end"><a class="btn btn-sm btn-outline-primary" asp-action="Allocation" asp-route-id="@course.CourseId">Open allocation</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}

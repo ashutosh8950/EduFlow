@@ -1,0 +1,33 @@
+@using EduFlow.Application.Allocation
+@model EduFlow.Web.Models.MeritReviewViewModel
+
+<section class="card mt-4" aria-labelledby="category-merit-heading">
+    <div class="card-body">
+        <h2 id="category-merit-heading" class="h4">Category and merit</h2>
+        <p class="text-muted">Verify the applicant category and record a merit score before allocation preview.</p>
+        <form asp-action="SetMerit" method="post">
+            @Html.AntiForgeryToken()
+            <input asp-for="ApplicationId" type="hidden" />
+            <input asp-for="RowVersion" type="hidden" />
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label asp-for="Category" class="form-label"></label>
+                    <select asp-for="Category" class="form-select" required>
+                        <option value="">Select category</option>
+                        @foreach (var category in Enum.GetValues<ApplicantCategory>())
+                        {
+                            <option value="@category">@category</option>
+                        }
+                    </select>
+                    <span asp-validation-for="Category" class="text-danger"></span>
+                </div>
+                <div class="col-md-6">
+                    <label asp-for="MeritScore" class="form-label"></label>
+                    <input asp-for="MeritScore" class="form-control" type="number" min="0" max="100" step="0.01" required />
+                    <span asp-validation-for="MeritScore" class="text-danger"></span>
+                </div>
+            </div>
+            <button class="btn btn-primary mt-3" type="submit">Save category and merit</button>
+        </form>
+    </div>
+</section>

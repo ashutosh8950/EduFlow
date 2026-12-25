@@ -3,11 +3,15 @@ using EduFlow.Application.Services;
 using EduFlow.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace EduFlow.Web.Controllers;
 
 [Authorize(Policy = "CanReviewApplications")]
-public sealed class AdmissionsController(IAdmissionApplicationService admissionService) : Controller
+public sealed class AdmissionsController(
+    IAdmissionApplicationService admissionService,
+    ISeatAllocationService seatAllocationService,
+    ICourseService courseService) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(
@@ -96,6 +100,107 @@ public sealed class AdmissionsController(IAdmissionApplicationService admissionS
         return RedirectToAction(nameof(Details), new { id = model.ApplicationId });
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetMerit(MeritReviewViewModel model, CancellationToken cancellationToken)
+    {
+        var details = await admissionService.GetReviewApplicationAsync(model.ApplicationId, cancellationToken);
+        if (details is null)
+        {
+            return NotFound();
+        }
+
+        if (!ModelState.IsValid || model.Category is null || model.MeritScore is null)
+        {
+            if (model.Category is null)
+            {
+                ModelState.AddModelError(nameof(model.Category), "Select an applicant category.");
+            }
+            if (model.MeritScore is null)
+            {
+                ModelState.AddModelError(nameof(model.MeritScore), "Enter a merit score.");
+            }
+            return View(nameof(Details), details);
+        }
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null)
+        {
+            return Challenge();
+        }
+
+        var result = await seatAllocationService.SetMeritReviewAsync(
+            CurrentActor(userId),
+            model.ApplicationId,
+            model.Category.Value,
+            model.MeritScore.Value,
+            model.RowVersion,
+            cancellationToken);
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, result.Error ?? "Category and merit could not be saved.");
+            return View(nameof(Details), details);
+        }
+
+        TempData["SuccessMessage"] = "Category verified and merit score saved.";
+        return RedirectToAction(nameof(Details), new { id = model.ApplicationId });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> AllocationCourses(CancellationToken cancellationToken)
+    {
+        var courses = await admissionService.GetApplicationCourseOptionsAsync(cancellationToken);
+        return View(courses.Select(course => new AllocationCourseViewModel(
+            course.CourseId, course.Code, course.Name)).ToArray());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Allocation(int id, CancellationToken cancellationToken)
+    {
+        if (id <= 0)
+        {
+            return NotFound();
+        }
+
+        return await BuildAllocationViewAsync(id, Guid.NewGuid().ToString("N"), cancellationToken);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> PublishAllocation(
+        int id,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var result = await seatAllocationService.PublishAsync(
+            CurrentActor(), id, idempotencyKey, cancellationToken);
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, result.Error ?? "Allocation could not be published.");
+            return await BuildAllocationViewAsync(id, idempotencyKey, cancellationToken);
+        }
+
+        TempData["SuccessMessage"] = result.Value!.Replayed
+            ? "The allocation publish request was already processed."
+            : "Allocation published successfully.";
+        return RedirectToAction(nameof(Allocation), new { id });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ExpireOffers(int id, CancellationToken cancellationToken)
+    {
+        var result = await seatAllocationService.ExpireOffersAsync(CurrentActor(), id, cancellationToken);
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, result.Error ?? "Expired offers could not be processed.");
+            return await BuildAllocationViewAsync(id, Guid.NewGuid().ToString("N"), cancellationToken);
+        }
+
+        TempData["SuccessMessage"] = $"Processed {result.Value!.ExpiredCount} expired offer(s) and promoted {result.Value.PromotedCount} applicant(s).";
+        return RedirectToAction(nameof(Allocation), new { id });
+    }
+
     private static ReviewApplicationListItemViewModel ToListItem(ReviewApplicationListDto a) =>
         new(a.ApplicationId, a.Reference, a.StudentName, a.StudentEmail, a.CourseCode, a.CourseName, a.CreatedUtc, a.SubmittedUtc, a.Status);
 
@@ -125,5 +230,45 @@ public sealed class AdmissionsController(IAdmissionApplicationService admissionS
             RowVersion = a.RowVersion,
             ToStatus = transitions.FirstOrDefault()
         };
+    }
+
+    private AllocationActor CurrentActor() => CurrentActor(
+        User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty);
+
+    private AllocationActor CurrentActor(string userId) => new(
+        userId,
+        new HashSet<string>(User.Claims
+            .Where(claim => claim.Type == ClaimTypes.Role)
+            .Select(claim => claim.Value), StringComparer.Ordinal));
+
+    private async Task<IActionResult> BuildAllocationViewAsync(
+        int courseId,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var course = await courseService.GetByIdAsync(courseId, cancellationToken);
+        if (course is null)
+        {
+            return NotFound();
+        }
+
+        var preview = await seatAllocationService.PreviewAsync(CurrentActor(), courseId, cancellationToken);
+        var model = new AllocationPageViewModel
+        {
+            CourseId = courseId,
+            CourseCode = course.Code,
+            CourseName = course.Name,
+            Preview = preview.Value,
+            Error = ModelState.IsValid
+                ? preview.Error
+                : string.Join(" ", ModelState.Values
+                    .SelectMany(value => value.Errors)
+                    .Select(error => error.ErrorMessage)
+                    .Where(message => !string.IsNullOrWhiteSpace(message))),
+            IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey)
+                ? Guid.NewGuid().ToString("N")
+                : idempotencyKey
+        };
+        return View(model);
     }
 }

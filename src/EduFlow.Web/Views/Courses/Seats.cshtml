@@ -1,0 +1,66 @@
+@model EduFlow.Web.Models.CourseSeatPlanViewModel
+@{
+    ViewData["Title"] = "Seat plan";
+}
+
+<div class="page-heading">
+    <p class="eyebrow mb-2">Course capacity</p>
+    <h1 class="mb-2">Seat plan</h1>
+    <p class="mb-0">@Model.CourseCode — @Model.CourseName</p>
+</div>
+
+@if (!Model.IsConfigured)
+{
+    <div class="alert alert-info" role="status">This course is not configured yet. Save a seat plan to make allocation available.</div>
+}
+@if (Model.IsLocked)
+{
+    <div class="alert alert-warning" role="status">This seat plan is locked because an allocation has already been published.</div>
+}
+
+<div asp-validation-summary="ModelOnly" class="text-danger mb-3" role="alert"></div>
+<form asp-action="Seats" asp-route-id="@Model.CourseId" method="post">
+    @Html.AntiForgeryToken()
+    <input asp-for="RowVersion" type="hidden" />
+    <div class="card">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <label asp-for="TotalSeats" class="form-label"></label>
+                    <input asp-for="TotalSeats" class="form-control" type="number" min="0" />
+                    <span asp-validation-for="TotalSeats" class="text-danger"></span>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label asp-for="OBCSeats" class="form-label"></label>
+                    <input asp-for="OBCSeats" class="form-control" type="number" min="0" />
+                    <span asp-validation-for="OBCSeats" class="text-danger"></span>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label asp-for="SCSeats" class="form-label"></label>
+                    <input asp-for="SCSeats" class="form-control" type="number" min="0" />
+                    <span asp-validation-for="SCSeats" class="text-danger"></span>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label asp-for="STSeats" class="form-label"></label>
+                    <input asp-for="STSeats" class="form-control" type="number" min="0" />
+                    <span asp-validation-for="STSeats" class="text-danger"></span>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label asp-for="EWSSeats" class="form-label"></label>
+                    <input asp-for="EWSSeats" class="form-control" type="number" min="0" />
+                    <span asp-validation-for="EWSSeats" class="text-danger"></span>
+                </div>
+            </div>
+            <p class="mt-4 mb-0">General/Open seats (remainder): <strong>@Model.GeneralSeats</strong></p>
+            <p class="form-text">Total seats must equal the General/Open remainder plus all reserved quotas.</p>
+        </div>
+        <div class="card-footer d-flex gap-2">
+            <button class="btn btn-primary" type="submit" disabled="@Model.IsLocked">Save seat plan</button>
+            <a asp-action="Details" asp-route-id="@Model.CourseId" class="btn btn-outline-secondary">Back to course</a>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

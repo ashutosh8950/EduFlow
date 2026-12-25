@@ -11,8 +11,10 @@
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a asp-action="Edit" asp-route-id="@Model.CourseId" class="btn btn-outline-primary">Edit course</a>
+        <a asp-action="Seats" asp-route-id="@Model.CourseId" class="btn btn-outline-primary">Seat plan</a>
           <form asp-action="SetActive" asp-route-id="@Model.CourseId" method="post"
               data-confirm="@(Model.IsActive ? "Deactivate" : "Activate") this course?">
+            @Html.AntiForgeryToken()
             <input type="hidden" name="isActive" value="@(!Model.IsActive)" />
             <button type="submit" class="btn @(Model.IsActive ? "btn-outline-danger" : "btn-outline-success")">
                 @(Model.IsActive ? "Deactivate" : "Activate")
