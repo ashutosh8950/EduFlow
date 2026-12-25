@@ -294,6 +294,173 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
         Assert.Equal(2, persisted.OpenSeats);
     }
 
+    [RequiresDockerFact]
+    public async Task PublishWritesMixedAllocationRowsThatSatisfyAllConstraints()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+        var reviewer = CreateUser($"reviewer-{Guid.NewGuid():N}@example.invalid");
+        var general = CreateUser($"general-{Guid.NewGuid():N}@example.invalid");
+        var obc = CreateUser($"obc-{Guid.NewGuid():N}@example.invalid");
+        var sc = CreateUser($"sc-{Guid.NewGuid():N}@example.invalid");
+        var ews = CreateUser($"ews-{Guid.NewGuid():N}@example.invalid");
+        var extraObc = CreateUser($"extra-obc-{Guid.NewGuid():N}@example.invalid");
+        context.Users.AddRange(reviewer, general, obc, sc, ews, extraObc);
+        context.CourseSeatPlans.Add(new CourseSeatPlan
+        {
+            CourseId = seeded.CourseId,
+            TotalSeats = 3,
+            OpenSeats = 1,
+            OBCSeats = 1,
+            SCSeats = 1,
+            STSeats = 0,
+            EWSSeats = 0
+        });
+        var applications = new[]
+        {
+            CreateVerifiedApplication(general.Id, seeded.CourseId, reviewer.Id, ApplicantCategory.General, 100m),
+            CreateVerifiedApplication(obc.Id, seeded.CourseId, reviewer.Id, ApplicantCategory.OBC, 90m),
+            CreateVerifiedApplication(sc.Id, seeded.CourseId, reviewer.Id, ApplicantCategory.SC, 80m),
+            CreateVerifiedApplication(ews.Id, seeded.CourseId, reviewer.Id, ApplicantCategory.EWS, 70m),
+            CreateVerifiedApplication(extraObc.Id, seeded.CourseId, reviewer.Id, ApplicantCategory.OBC, 60m)
+        };
+        context.AdmissionApplications.AddRange(applications);
+        await context.SaveChangesAsync();
+
+        var service = new SeatAllocationService(
+            new SeatAllocationRepository(context),
+            new AdmissionApplicationRepository(context),
+            new SeatAllocationEngine(),
+            TimeProvider.System);
+        var result = await service.PublishAsync(
+            new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal)),
+            seeded.CourseId,
+            "mixed-publish",
+            CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(5, result.Value!.EligibleCount);
+        Assert.Equal(3, result.Value.AllocatedCount);
+        Assert.Equal(2, result.Value.WaitlistedCount);
+        Assert.Equal(1, await context.AllocationRuns.CountAsync());
+        Assert.Equal(5, await context.AllocationRunItems.CountAsync());
+        Assert.Equal(5, await context.ApplicationAllocations.CountAsync());
+        Assert.Equal(AllocationOutcome.Waitlisted, (await context.ApplicationAllocations.SingleAsync(item => item.ApplicantCategory == ApplicantCategory.EWS)).Outcome);
+        Assert.Equal(1, (await context.ApplicationAllocations.SingleAsync(item => item.ApplicantCategory == ApplicantCategory.EWS)).CategoryWaitlistRank);
+    }
+
+    [RequiresDockerFact]
+    public async Task PublishSameKeyReplaysSameRunWithoutNewRows()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+        var reviewer = CreateUser($"reviewer-{Guid.NewGuid():N}@example.invalid");
+        context.Users.Add(reviewer);
+        context.CourseSeatPlans.Add(new CourseSeatPlan
+        {
+            CourseId = seeded.CourseId,
+            TotalSeats = 1,
+            OpenSeats = 1
+        });
+        var application = await context.AdmissionApplications.SingleAsync(item => item.ApplicationId == seeded.ApplicationId);
+        SetVerifiedApplication(application, reviewer.Id, ApplicantCategory.General, 90m);
+        await context.SaveChangesAsync();
+        var actor = new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal));
+        var service = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System);
+
+        var first = await service.PublishAsync(actor, seeded.CourseId, "replay-key", CancellationToken.None);
+        var runCount = await context.AllocationRuns.CountAsync();
+        var itemCount = await context.AllocationRunItems.CountAsync();
+        var allocationCount = await context.ApplicationAllocations.CountAsync();
+        var replay = await service.PublishAsync(actor, seeded.CourseId, "replay-key", CancellationToken.None);
+
+        Assert.True(first.Succeeded);
+        Assert.True(replay.Succeeded);
+        var firstPublish = first.Value;
+        var replayPublish = replay.Value;
+        Assert.NotNull(firstPublish);
+        Assert.NotNull(replayPublish);
+        if (firstPublish is null || replayPublish is null)
+        {
+            throw new Xunit.Sdk.XunitException("A successful idempotent publish must return both run values.");
+        }
+        Assert.True(replayPublish.Replayed);
+        Assert.Equal(firstPublish.RunId, replayPublish.RunId);
+        Assert.Equal(runCount, await context.AllocationRuns.CountAsync());
+        Assert.Equal(itemCount, await context.AllocationRunItems.CountAsync());
+        Assert.Equal(allocationCount, await context.ApplicationAllocations.CountAsync());
+    }
+
+    [RequiresDockerFact]
+    public async Task ConcurrentPublishesProduceOneRunAndOneConflict()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        await using (var setup = database.CreateContext())
+        {
+            var reviewer = CreateUser($"reviewer-{Guid.NewGuid():N}@example.invalid");
+            setup.Users.Add(reviewer);
+            setup.CourseSeatPlans.Add(new CourseSeatPlan { CourseId = seeded.CourseId, TotalSeats = 1, OpenSeats = 1 });
+            var application = await setup.AdmissionApplications.SingleAsync(item => item.ApplicationId == seeded.ApplicationId);
+            SetVerifiedApplication(application, reviewer.Id, ApplicantCategory.General, 90m);
+            await setup.SaveChangesAsync();
+            var actor = new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal));
+
+            await using var firstContext = database.CreateContext();
+            await using var secondContext = database.CreateContext();
+            var firstService = new SeatAllocationService(new SeatAllocationRepository(firstContext), new AdmissionApplicationRepository(firstContext), new SeatAllocationEngine(), TimeProvider.System);
+            var secondService = new SeatAllocationService(new SeatAllocationRepository(secondContext), new AdmissionApplicationRepository(secondContext), new SeatAllocationEngine(), TimeProvider.System);
+            var results = await Task.WhenAll(
+                firstService.PublishAsync(actor, seeded.CourseId, "concurrent-a", CancellationToken.None),
+                secondService.PublishAsync(actor, seeded.CourseId, "concurrent-b", CancellationToken.None));
+
+            Assert.Equal(1, results.Count(result => result.Succeeded && result.Value is { Replayed: false }));
+            Assert.Equal(1, results.Count(result => !result.Succeeded && result.Conflict));
+        }
+
+        await using var verify = database.CreateContext();
+        Assert.Equal(1, await verify.AllocationRuns.CountAsync());
+    }
+
+    [RequiresDockerFact]
+    public async Task PublishRollsBackRunAndItemsWhenAllocationInsertFails()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+        var reviewer = CreateUser($"reviewer-{Guid.NewGuid():N}@example.invalid");
+        context.Users.Add(reviewer);
+        context.CourseSeatPlans.Add(new CourseSeatPlan { CourseId = seeded.CourseId, TotalSeats = 1, OpenSeats = 1 });
+        var application = await context.AdmissionApplications.SingleAsync(item => item.ApplicationId == seeded.ApplicationId);
+        SetVerifiedApplication(application, reviewer.Id, ApplicantCategory.General, 90m);
+        await context.SaveChangesAsync();
+        context.ApplicationAllocations.Add(new ApplicationAllocation
+        {
+            ApplicationId = application.ApplicationId,
+            CourseId = seeded.CourseId,
+            ApplicantCategory = ApplicantCategory.General,
+            Outcome = AllocationOutcome.Released,
+            OverallMeritRank = 1,
+            UpdatedUtc = DateTimeOffset.UtcNow
+        });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var service = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System);
+        var result = await service.PublishAsync(
+            new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal)),
+            seeded.CourseId,
+            "rollback-publish",
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(0, await context.AllocationRuns.CountAsync());
+        Assert.Equal(0, await context.AllocationRunItems.CountAsync());
+        Assert.Equal(1, await context.ApplicationAllocations.CountAsync());
+    }
+
     private async Task<SeededDatabase> CreateSeededDatabaseAsync(AdmissionStatus status)
     {
         var database = await fixture.CreateDatabaseAsync();
@@ -348,6 +515,33 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
             CreatedUtc = now,
             SubmittedUtc = status == AdmissionStatus.Draft ? null : now
         };
+    }
+
+    private static AdmissionApplication CreateVerifiedApplication(
+        string studentUserId,
+        int courseId,
+        string reviewerUserId,
+        ApplicantCategory category,
+        decimal meritScore)
+    {
+        var application = CreateApplication(studentUserId, courseId, AdmissionStatus.Approved);
+        SetVerifiedApplication(application, reviewerUserId, category, meritScore);
+        return application;
+    }
+
+    private static void SetVerifiedApplication(
+        AdmissionApplication application,
+        string reviewerUserId,
+        ApplicantCategory category,
+        decimal meritScore)
+    {
+        application.Status = AdmissionStatus.Approved;
+        application.ApplicantCategory = category;
+        application.CategoryVerified = true;
+        application.MeritScore = meritScore;
+        application.CategoryVerifiedByUserId = reviewerUserId;
+        application.CategoryVerifiedUtc = DateTimeOffset.UtcNow;
+        application.SubmittedUtc ??= application.CreatedUtc;
     }
 
     private static AllocationRun CreateAllocationRun(int courseId, string actorUserId, string idempotencyKey)

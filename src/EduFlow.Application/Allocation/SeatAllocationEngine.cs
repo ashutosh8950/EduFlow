@@ -170,8 +170,10 @@ public sealed class SeatAllocationEngine
                     candidate.MeritRank,
                     AllocationOutcome.Waitlisted,
                     null,
-                    openWaitlistRanks[candidate.ApplicationId],
-                    categoryWaitlistRanks.GetValueOrDefault(candidate.ApplicationId)))
+                     openWaitlistRanks[candidate.ApplicationId],
+                     candidate.Category == ApplicantCategory.General
+                         ? null
+                         : categoryWaitlistRanks.GetValueOrDefault(candidate.ApplicationId)))
             .ToImmutableArray();
 
         return new SeatAllocationResult(input.SeatPlan, results);

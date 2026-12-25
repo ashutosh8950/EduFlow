@@ -54,6 +54,52 @@ public sealed record AllocationPreviewDto(
     IReadOnlyList<AllocationPreviewExclusion> ExcludedApprovedApplications,
     string? SeatPlanMessage = null);
 
+public sealed record AllocationPublishDto(
+    long RunId,
+    int EligibleCount,
+    int AllocatedCount,
+    int WaitlistedCount,
+    int VacantSeatCount,
+    DateTimeOffset StartedUtc,
+    bool Replayed);
+
+public sealed record AllocationRunSummaryDto(
+    long RunId,
+    int CourseId,
+    string IdempotencyKey,
+    DateTimeOffset StartedUtc,
+    DateTimeOffset CompletedUtc,
+    int EligibleCount,
+    int AllocatedCount,
+    int WaitlistedCount,
+    int VacantSeatCount);
+
+public sealed record StudentAllocationDto(
+    long ApplicationId,
+    AllocationOutcome Outcome,
+    AllocationSeatPool? SeatPool,
+    int OverallMeritRank,
+    int? OpenWaitlistRank,
+    int? CategoryWaitlistRank,
+    DateTimeOffset UpdatedUtc,
+    DateTimeOffset? OfferDeadlineUtc);
+
+public enum AllocationPublishPersistenceStatus
+{
+    Published,
+    Replayed,
+    Conflict,
+    Rejected
+}
+
+public sealed record AllocationPublishPersistenceResult(
+    AllocationPublishPersistenceStatus Status,
+    AllocationRun? Run,
+    string? Error)
+{
+    public bool Succeeded => Status is AllocationPublishPersistenceStatus.Published or AllocationPublishPersistenceStatus.Replayed;
+}
+
 public sealed record SeatAllocationServiceResult<T>(T? Value, string? Error, string? ErrorField, bool Conflict = false)
     where T : class
 {
@@ -92,13 +138,31 @@ public interface ISeatAllocationService
         AllocationActor actor,
         int courseId,
         CancellationToken cancellationToken);
+
+    Task<SeatAllocationServiceResult<AllocationPublishDto>> PublishAsync(
+        AllocationActor actor,
+        int courseId,
+        string idempotencyKey,
+        CancellationToken cancellationToken);
+
+    Task<SeatAllocationServiceResult<StudentAllocationDto>> GetStudentAllocationAsync(
+        AllocationActor actor,
+        long applicationId,
+        CancellationToken cancellationToken);
+
+    Task<SeatAllocationServiceResult<IReadOnlyList<AllocationRunSummaryDto>>> GetAllocationRunsAsync(
+        AllocationActor actor,
+        int courseId,
+        int take,
+        CancellationToken cancellationToken);
 }
 
 public sealed class SeatAllocationService(
     ISeatAllocationRepository repository,
     IAdmissionApplicationRepository admissionRepository,
     SeatAllocationEngine engine,
-    TimeProvider timeProvider) : ISeatAllocationService
+    TimeProvider timeProvider,
+    int offerDays = 7) : ISeatAllocationService
 {
     public async Task<SeatAllocationServiceResult<CourseSeatPlanDto>> GetSeatPlanAsync(
         AllocationActor actor,
@@ -353,6 +417,99 @@ public sealed class SeatAllocationService(
             allocation,
             excluded,
             isConfigured ? null : "No seat plan is configured for this course; preview uses zero seats."));
+    }
+
+    public async Task<SeatAllocationServiceResult<AllocationPublishDto>> PublishAsync(
+        AllocationActor actor,
+        int courseId,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        if (!IsAdmissionsReviewer(actor))
+        {
+            return Failure<AllocationPublishDto>("Only an Admissions Officer or Administrator can publish allocations.");
+        }
+        if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 100)
+        {
+            return Failure<AllocationPublishDto>("A valid idempotency key is required.", nameof(idempotencyKey));
+        }
+
+        var persistence = await repository.PublishAsync(
+            courseId,
+            actor.UserId,
+            idempotencyKey,
+            timeProvider.GetUtcNow(),
+            offerDays,
+            (seatPlan, candidates) => engine.Allocate(new SeatAllocationInput(
+                seatPlan,
+                candidates.ToImmutableArray())),
+            cancellationToken);
+
+        if (!persistence.Succeeded)
+        {
+            return Failure<AllocationPublishDto>(
+                persistence.Error ?? "Allocation publish failed.",
+                conflict: persistence.Status == AllocationPublishPersistenceStatus.Conflict);
+        }
+
+        var run = persistence.Run!;
+        return Success(new AllocationPublishDto(
+            run.RunId,
+            run.EligibleCount,
+            run.AllocatedCount,
+            run.WaitlistedCount,
+            run.VacantSeatCount,
+            run.StartedUtc,
+            persistence.Status == AllocationPublishPersistenceStatus.Replayed));
+    }
+
+    public async Task<SeatAllocationServiceResult<StudentAllocationDto>> GetStudentAllocationAsync(
+        AllocationActor actor,
+        long applicationId,
+        CancellationToken cancellationToken)
+    {
+        if (!HasRole(actor, RoleNames.Student))
+        {
+            return Failure<StudentAllocationDto>("Only a Student can view a student allocation result.");
+        }
+
+        var allocation = await repository.GetAllocationForStudentAsync(applicationId, actor.UserId, cancellationToken);
+        return allocation is null
+            ? Failure<StudentAllocationDto>("No published allocation result is available.")
+            : Success(new StudentAllocationDto(
+                allocation.ApplicationId,
+                allocation.Outcome,
+                allocation.SeatPool,
+                allocation.OverallMeritRank,
+                allocation.OpenWaitlistRank,
+                allocation.CategoryWaitlistRank,
+                allocation.UpdatedUtc,
+                allocation.OfferDeadlineUtc));
+    }
+
+    public async Task<SeatAllocationServiceResult<IReadOnlyList<AllocationRunSummaryDto>>> GetAllocationRunsAsync(
+        AllocationActor actor,
+        int courseId,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        if (!IsAdmissionsReviewer(actor))
+        {
+            return Failure<IReadOnlyList<AllocationRunSummaryDto>>(
+                "Only an Admissions Officer or Administrator can view allocation runs.");
+        }
+
+        var runs = await repository.GetRunHistoryAsync(courseId, take, cancellationToken);
+        return Success<IReadOnlyList<AllocationRunSummaryDto>>(runs.Select(run => new AllocationRunSummaryDto(
+            run.RunId,
+            run.CourseId,
+            run.IdempotencyKey,
+            run.StartedUtc,
+            run.CompletedUtc,
+            run.EligibleCount,
+            run.AllocatedCount,
+            run.WaitlistedCount,
+            run.VacantSeatCount)).ToArray());
     }
 
     private static IReadOnlyList<AllocationPreviewExclusionReason> GetExclusionReasons(AdmissionApplication application)

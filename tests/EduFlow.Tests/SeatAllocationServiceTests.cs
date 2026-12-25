@@ -339,6 +339,166 @@ public sealed class SeatAllocationServiceTests
     }
 
     [Fact]
+    public async Task PublishStoresRunItemsAndCurrentAllocations()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(2, 1, 1, 0, 0, 0));
+        await using var context = fixture.Context;
+        var allocated = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        var reserved = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.OBC, verified: true, score: 80m);
+        var waitlisted = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.SC, verified: true, score: 70m);
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(context).PublishAsync(Officer, fixture.Course.CourseId, "publish-1", CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.Value!.Replayed);
+        Assert.Equal(3, result.Value.EligibleCount);
+        Assert.Equal(2, result.Value.AllocatedCount);
+        Assert.Equal(1, result.Value.WaitlistedCount);
+        Assert.Equal(1, await context.AllocationRuns.CountAsync());
+        Assert.Equal(3, await context.AllocationRunItems.CountAsync());
+        Assert.Equal(3, await context.ApplicationAllocations.CountAsync());
+        Assert.Equal(AllocationOutcome.Allocated, (await context.ApplicationAllocations.SingleAsync(item => item.ApplicationId == allocated.ApplicationId)).Outcome);
+        Assert.Equal(AllocationOutcome.Allocated, (await context.ApplicationAllocations.SingleAsync(item => item.ApplicationId == reserved.ApplicationId)).Outcome);
+        var waitlistedAllocation = await context.ApplicationAllocations.SingleAsync(item => item.ApplicationId == waitlisted.ApplicationId);
+        Assert.Equal(AllocationOutcome.Waitlisted, waitlistedAllocation.Outcome);
+        Assert.Equal(1, waitlistedAllocation.CategoryWaitlistRank);
+        Assert.Equal(FixedUtcNow.AddDays(7), (await context.ApplicationAllocations.SingleAsync(item => item.ApplicationId == allocated.ApplicationId)).OfferDeadlineUtc);
+
+        var summaries = await CreateService(context).GetAllocationRunsAsync(Officer, fixture.Course.CourseId, 10, CancellationToken.None);
+        Assert.True(summaries.Succeeded);
+        var summaryValues = summaries.Value;
+        Assert.NotNull(summaryValues);
+        Assert.Single(summaryValues);
+        var publishedRun = result.Value;
+        Assert.NotNull(publishedRun);
+        if (summaryValues is null || publishedRun is null)
+        {
+            throw new Xunit.Sdk.XunitException("A successful publish must return a run and run summaries.");
+        }
+        Assert.Equal(publishedRun.RunId, summaryValues[0].RunId);
+    }
+
+    [Fact]
+    public async Task PublishWithSameKeyReplaysWithoutAddingRows()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+
+        var first = await service.PublishAsync(Officer, fixture.Course.CourseId, "same-key", CancellationToken.None);
+        var runs = await context.AllocationRuns.CountAsync();
+        var allocations = await context.ApplicationAllocations.CountAsync();
+        var replay = await service.PublishAsync(Officer, fixture.Course.CourseId, "same-key", CancellationToken.None);
+
+        Assert.True(first.Succeeded);
+        Assert.True(replay.Succeeded);
+        var firstPublish = first.Value;
+        var replayPublish = replay.Value;
+        Assert.NotNull(firstPublish);
+        Assert.NotNull(replayPublish);
+        if (firstPublish is null || replayPublish is null)
+        {
+            throw new Xunit.Sdk.XunitException("A successful idempotent publish must return both run values.");
+        }
+        Assert.True(replayPublish.Replayed);
+        Assert.Equal(firstPublish.RunId, replayPublish.RunId);
+        Assert.Equal(runs, await context.AllocationRuns.CountAsync());
+        Assert.Equal(allocations, await context.ApplicationAllocations.CountAsync());
+    }
+
+    [Fact]
+    public async Task SecondPublishWithDifferentKeyIsRejected()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+
+        Assert.True((await service.PublishAsync(Officer, fixture.Course.CourseId, "first", CancellationToken.None)).Succeeded);
+        var second = await service.PublishAsync(Officer, fixture.Course.CourseId, "second", CancellationToken.None);
+
+        Assert.False(second.Succeeded);
+        Assert.True(second.Conflict);
+        Assert.Contains("already", second.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task PublishRejectsNoEligibleApplicantsAndZeroTotalSeats()
+    {
+        var noEligible = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var noEligibleContext = noEligible.Context;
+        AddApplication(noEligibleContext, noEligible.UserId, noEligible.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: false, score: null);
+        await noEligibleContext.SaveChangesAsync();
+        var noEligibleResult = await CreateService(noEligibleContext).PublishAsync(Officer, noEligible.Course.CourseId, "no-eligible", CancellationToken.None);
+        Assert.False(noEligibleResult.Succeeded);
+        Assert.Contains("no eligible", noEligibleResult.Error, StringComparison.OrdinalIgnoreCase);
+
+        var zeroSeats = await CreateCourseWithPlanAsync();
+        await using var zeroSeatsContext = zeroSeats.Context;
+        AddApplication(zeroSeatsContext, zeroSeats.UserId, zeroSeats.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        await zeroSeatsContext.SaveChangesAsync();
+        var zeroSeatsResult = await CreateService(zeroSeatsContext).PublishAsync(Officer, zeroSeats.Course.CourseId, "zero-seats", CancellationToken.None);
+        Assert.False(zeroSeatsResult.Succeeded);
+        Assert.Contains("zero total seats", zeroSeatsResult.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task StudentSeesOnlyOwnPublishedResultAndNothingBeforePublish()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(2, 2, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var otherUserId = AddUser(context, "other");
+        var own = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        var other = AddApplication(context, otherUserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 80m);
+        await context.SaveChangesAsync();
+        var ownActor = new AllocationActor(fixture.UserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal));
+        var service = CreateService(context);
+
+        var before = await service.GetStudentAllocationAsync(ownActor, own.ApplicationId, CancellationToken.None);
+        Assert.False(before.Succeeded);
+
+        Assert.True((await service.PublishAsync(Officer, fixture.Course.CourseId, "student-result", CancellationToken.None)).Succeeded);
+        var ownResult = await service.GetStudentAllocationAsync(ownActor, own.ApplicationId, CancellationToken.None);
+        var otherResult = await service.GetStudentAllocationAsync(ownActor, other.ApplicationId, CancellationToken.None);
+
+        Assert.True(ownResult.Succeeded);
+        Assert.Equal(own.ApplicationId, ownResult.Value!.ApplicationId);
+        Assert.False(otherResult.Succeeded);
+    }
+
+    [Fact]
+    public async Task PublishRejectsUnauthorizedActorAndLocksEdits()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var application = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+
+        var unauthorized = await service.PublishAsync(Student, fixture.Course.CourseId, "unauthorized", CancellationToken.None);
+        Assert.False(unauthorized.Succeeded);
+
+        Assert.True((await service.PublishAsync(Officer, fixture.Course.CourseId, "lock-edits", CancellationToken.None)).Succeeded);
+        var merit = await service.SetMeritReviewAsync(Officer, application.ApplicationId, ApplicantCategory.General, 80m, application.RowVersion, CancellationToken.None);
+        Assert.False(merit.Succeeded);
+        Assert.Contains("locked", merit.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task UpdatingMissingSeatPlanAfterPublishedRunIsLocked()
     {
         var fixture = await CreateCourseWithoutPlanAsync();

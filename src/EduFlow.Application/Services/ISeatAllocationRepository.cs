@@ -1,3 +1,4 @@
+using EduFlow.Application.Allocation;
 using EduFlow.Application.Domain;
 
 namespace EduFlow.Application.Services;
@@ -12,6 +13,18 @@ public interface ISeatAllocationRepository
     Task<IReadOnlyList<ApplicationAllocation>> GetCurrentAllocationsAsync(int courseId, CancellationToken cancellationToken);
     Task<AllocationRun?> GetRunAsync(long runId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AllocationRun>> GetRunHistoryAsync(int courseId, int take, CancellationToken cancellationToken);
+    Task<AllocationPublishPersistenceResult> PublishAsync(
+        int courseId,
+        string actorUserId,
+        string idempotencyKey,
+        DateTimeOffset now,
+        int offerDays,
+        Func<SeatAllocationSeatPlan, IReadOnlyList<SeatAllocationCandidate>, SeatAllocationResult> allocate,
+        CancellationToken cancellationToken);
+    Task<ApplicationAllocation?> GetAllocationForStudentAsync(
+        long applicationId,
+        string studentUserId,
+        CancellationToken cancellationToken);
     Task<bool> SaveSeatPlanAsync(CourseSeatPlan seatPlan, byte[] originalRowVersion, CancellationToken cancellationToken);
     Task<bool> CreateSeatPlanAsync(CourseSeatPlan seatPlan, CancellationToken cancellationToken);
     Task<bool> SaveMeritReviewAsync(AdmissionApplication application, byte[] originalRowVersion, CancellationToken cancellationToken);
