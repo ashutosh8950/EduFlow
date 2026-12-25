@@ -84,6 +84,41 @@ public sealed record StudentAllocationDto(
     DateTimeOffset UpdatedUtc,
     DateTimeOffset? OfferDeadlineUtc);
 
+public sealed class SeatAllocationOptions
+{
+    public int OfferDays { get; set; } = 7;
+}
+
+public enum OfferResponseAction
+{
+    Accept,
+    Decline
+}
+
+public sealed record OfferExpiryDto(int ExpiredCount, int PromotedCount);
+
+public enum OfferActionPersistenceStatus
+{
+    Applied,
+    Idempotent,
+    Conflict,
+    Rejected
+}
+
+public sealed record OfferActionPersistenceResult(
+    OfferActionPersistenceStatus Status,
+    ApplicationAllocation? Allocation,
+    string? Error)
+{
+    public bool Succeeded => Status is OfferActionPersistenceStatus.Applied or OfferActionPersistenceStatus.Idempotent;
+}
+
+public sealed record OfferExpiryPersistenceResult(
+    bool Succeeded,
+    int ExpiredCount,
+    int PromotedCount,
+    string? Error);
+
 public enum AllocationPublishPersistenceStatus
 {
     Published,
@@ -155,6 +190,17 @@ public interface ISeatAllocationService
         int courseId,
         int take,
         CancellationToken cancellationToken);
+
+    Task<SeatAllocationServiceResult<StudentAllocationDto>> RespondToOfferAsync(
+        AllocationActor actor,
+        long applicationId,
+        OfferResponseAction action,
+        CancellationToken cancellationToken);
+
+    Task<SeatAllocationServiceResult<OfferExpiryDto>> ExpireOffersAsync(
+        AllocationActor actor,
+        int courseId,
+        CancellationToken cancellationToken);
 }
 
 public sealed class SeatAllocationService(
@@ -162,7 +208,7 @@ public sealed class SeatAllocationService(
     IAdmissionApplicationRepository admissionRepository,
     SeatAllocationEngine engine,
     TimeProvider timeProvider,
-    int offerDays = 7) : ISeatAllocationService
+    SeatAllocationOptions allocationOptions) : ISeatAllocationService
 {
     public async Task<SeatAllocationServiceResult<CourseSeatPlanDto>> GetSeatPlanAsync(
         AllocationActor actor,
@@ -439,7 +485,7 @@ public sealed class SeatAllocationService(
             actor.UserId,
             idempotencyKey,
             timeProvider.GetUtcNow(),
-            offerDays,
+            Math.Max(0, allocationOptions.OfferDays),
             (seatPlan, candidates) => engine.Allocate(new SeatAllocationInput(
                 seatPlan,
                 candidates.ToImmutableArray())),
@@ -512,6 +558,68 @@ public sealed class SeatAllocationService(
             run.VacantSeatCount)).ToArray());
     }
 
+    public async Task<SeatAllocationServiceResult<StudentAllocationDto>> RespondToOfferAsync(
+        AllocationActor actor,
+        long applicationId,
+        OfferResponseAction action,
+        CancellationToken cancellationToken)
+    {
+        if (!HasRole(actor, RoleNames.Student))
+        {
+            return Failure<StudentAllocationDto>("Only the owning Student can respond to an offer.");
+        }
+        if (!Enum.IsDefined(action))
+        {
+            return Failure<StudentAllocationDto>("Offer response is invalid.");
+        }
+
+        var result = await repository.RespondToOfferAsync(
+            applicationId,
+            actor.UserId,
+            action,
+            timeProvider.GetUtcNow(),
+            Math.Max(0, allocationOptions.OfferDays),
+            (seatPlan, candidates) => engine.Allocate(new SeatAllocationInput(seatPlan, candidates.ToImmutableArray())),
+            (current, released) => engine.Promote(current, released),
+            cancellationToken);
+        if (!result.Succeeded)
+        {
+            return Failure<StudentAllocationDto>(
+                result.Error ?? "Offer response could not be applied.",
+                conflict: result.Status == OfferActionPersistenceStatus.Conflict);
+        }
+
+        if (result.Allocation is null)
+        {
+            return Failure<StudentAllocationDto>("Offer response succeeded without a current allocation result.");
+        }
+
+        return Success(ToStudentAllocationDto(result.Allocation));
+    }
+
+    public async Task<SeatAllocationServiceResult<OfferExpiryDto>> ExpireOffersAsync(
+        AllocationActor actor,
+        int courseId,
+        CancellationToken cancellationToken)
+    {
+        if (!IsAdmissionsReviewer(actor))
+        {
+            return Failure<OfferExpiryDto>("Only an Admissions Officer or Administrator can expire offers.");
+        }
+
+        var result = await repository.ExpireOffersAsync(
+            courseId,
+            actor.UserId,
+            timeProvider.GetUtcNow(),
+            Math.Max(0, allocationOptions.OfferDays),
+            (seatPlan, candidates) => engine.Allocate(new SeatAllocationInput(seatPlan, candidates.ToImmutableArray())),
+            (current, released) => engine.Promote(current, released),
+            cancellationToken);
+        return result.Succeeded
+            ? Success(new OfferExpiryDto(result.ExpiredCount, result.PromotedCount))
+            : Failure<OfferExpiryDto>(result.Error ?? "Offer expiry could not be processed.");
+    }
+
     private static IReadOnlyList<AllocationPreviewExclusionReason> GetExclusionReasons(AdmissionApplication application)
     {
         var reasons = new List<AllocationPreviewExclusionReason>();
@@ -563,6 +671,16 @@ public sealed class SeatAllocationService(
         plan.EWSSeats,
         plan.RowVersion,
         isConfigured);
+
+    private static StudentAllocationDto ToStudentAllocationDto(ApplicationAllocation allocation) => new(
+        allocation.ApplicationId,
+        allocation.Outcome,
+        allocation.SeatPool,
+        allocation.OverallMeritRank,
+        allocation.OpenWaitlistRank,
+        allocation.CategoryWaitlistRank,
+        allocation.UpdatedUtc,
+        allocation.OfferDeadlineUtc);
 
     private static SeatAllocationServiceResult<T> Success<T>(T value) where T : class => new(value, null, null);
 

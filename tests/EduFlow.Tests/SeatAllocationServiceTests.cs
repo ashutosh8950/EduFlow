@@ -499,6 +499,122 @@ public sealed class SeatAllocationServiceTests
     }
 
     [Fact]
+    public async Task StudentCanAcceptOfferAndRepeatIsIdempotent()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var application = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+        Assert.True((await service.PublishAsync(Officer, fixture.Course.CourseId, "accept-offer", CancellationToken.None)).Succeeded);
+
+        var actor = new AllocationActor(fixture.UserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal));
+        var accepted = await service.RespondToOfferAsync(actor, application.ApplicationId, OfferResponseAction.Accept, CancellationToken.None);
+        var repeated = await service.RespondToOfferAsync(actor, application.ApplicationId, OfferResponseAction.Accept, CancellationToken.None);
+
+        Assert.True(accepted.Succeeded);
+        Assert.Equal(AllocationOfferResponse.Accepted, (await context.ApplicationAllocations.SingleAsync()).OfferResponse);
+        Assert.True(repeated.Succeeded);
+        Assert.Equal(AllocationOutcome.Allocated, repeated.Value!.Outcome);
+    }
+
+    [Fact]
+    public async Task StudentDeclineReleasesSeatPromotesWaitlistAndRepeatsIdempotently()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var otherUserId = AddUser(context, "waitlisted");
+        var allocated = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        var waitlisted = AddApplication(context, otherUserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 80m);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+        Assert.True((await service.PublishAsync(Officer, fixture.Course.CourseId, "decline-offer", CancellationToken.None)).Succeeded);
+
+        var declined = await service.RespondToOfferAsync(
+            new AllocationActor(fixture.UserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal)),
+            allocated.ApplicationId,
+            OfferResponseAction.Decline,
+            CancellationToken.None);
+        var repeated = await service.RespondToOfferAsync(
+            new AllocationActor(fixture.UserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal)),
+            allocated.ApplicationId,
+            OfferResponseAction.Decline,
+            CancellationToken.None);
+
+        var declinedRow = await context.ApplicationAllocations.SingleAsync(item => item.ApplicationId == allocated.ApplicationId);
+        var promotedRow = await context.ApplicationAllocations.SingleAsync(item => item.ApplicationId == waitlisted.ApplicationId);
+        Assert.True(declined.Succeeded);
+        Assert.Equal(AllocationOutcome.Released, declinedRow.Outcome);
+        Assert.Equal(AllocationOfferResponse.Declined, declinedRow.OfferResponse);
+        Assert.Equal(AllocationOutcome.Allocated, promotedRow.Outcome);
+        Assert.Equal(AllocationOfferResponse.Pending, promotedRow.OfferResponse);
+        Assert.Equal(FixedUtcNow.AddDays(7), promotedRow.OfferDeadlineUtc);
+        Assert.Single(await context.AllocationPromotionAudits.ToListAsync());
+        Assert.True(repeated.Succeeded);
+    }
+
+    [Fact]
+    public async Task WrongStudentExpiredOfferAndConflictingActionAreRejected()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var otherUserId = AddUser(context, "other");
+        var application = AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+        Assert.True((await service.PublishAsync(Officer, fixture.Course.CourseId, "offer-rejections", CancellationToken.None)).Succeeded);
+
+        var wrongStudent = await service.RespondToOfferAsync(
+            new AllocationActor(otherUserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal)),
+            application.ApplicationId,
+            OfferResponseAction.Accept,
+            CancellationToken.None);
+        var expiredService = CreateService(context, FixedUtcNow.AddDays(8));
+        var expired = await expiredService.RespondToOfferAsync(
+            new AllocationActor(fixture.UserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal)),
+            application.ApplicationId,
+            OfferResponseAction.Accept,
+            CancellationToken.None);
+
+        Assert.False(wrongStudent.Succeeded);
+        Assert.False(expired.Succeeded);
+        Assert.Contains("expired", expired.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExpiryIsOfficerOnlyPromotesAndIsIdempotent()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var otherUserId = AddUser(context, "waitlisted");
+        AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        AddApplication(context, otherUserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 80m);
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+        Assert.True((await service.PublishAsync(Officer, fixture.Course.CourseId, "expiry-offer", CancellationToken.None)).Succeeded);
+        var expiredService = CreateService(context, FixedUtcNow.AddDays(8));
+
+        var studentAttempt = await expiredService.ExpireOffersAsync(Student, fixture.Course.CourseId, CancellationToken.None);
+        var first = await expiredService.ExpireOffersAsync(Officer, fixture.Course.CourseId, CancellationToken.None);
+        var second = await expiredService.ExpireOffersAsync(Officer, fixture.Course.CourseId, CancellationToken.None);
+
+        Assert.False(studentAttempt.Succeeded);
+        Assert.True(first.Succeeded);
+        Assert.Equal(1, first.Value!.ExpiredCount);
+        Assert.Equal(1, first.Value.PromotedCount);
+        Assert.True(second.Succeeded);
+        Assert.Equal(0, second.Value!.ExpiredCount);
+        Assert.Equal(0, second.Value.PromotedCount);
+        Assert.Single(await context.AllocationPromotionAudits.ToListAsync());
+    }
+
+    [Fact]
     public async Task UpdatingMissingSeatPlanAfterPublishedRunIsLocked()
     {
         var fixture = await CreateCourseWithoutPlanAsync();
@@ -622,11 +738,12 @@ public sealed class SeatAllocationServiceTests
         return new AllocationActor(userId, new HashSet<string>([role], StringComparer.Ordinal));
     }
 
-    private static SeatAllocationService CreateService(ApplicationDbContext context) => new(
+    private static SeatAllocationService CreateService(ApplicationDbContext context, DateTimeOffset? now = null) => new(
         new SeatAllocationRepository(context),
         new AdmissionApplicationRepository(context),
         new SeatAllocationEngine(),
-        new FixedTimeProvider(FixedUtcNow));
+        new FixedTimeProvider(now ?? FixedUtcNow),
+        new SeatAllocationOptions());
 
     private static ApplicationDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ApplicationDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())

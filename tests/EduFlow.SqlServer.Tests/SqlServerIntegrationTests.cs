@@ -281,7 +281,8 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
             new SeatAllocationRepository(context),
             new AdmissionApplicationRepository(context),
             new SeatAllocationEngine(),
-            TimeProvider.System);
+            TimeProvider.System,
+            new SeatAllocationOptions());
         var result = await service.UpdateSeatPlanAsync(
             new AllocationActor(seeded.StudentUserId, new HashSet<string>([RoleNames.Administrator], StringComparer.Ordinal)),
             seeded.CourseId,
@@ -332,7 +333,8 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
             new SeatAllocationRepository(context),
             new AdmissionApplicationRepository(context),
             new SeatAllocationEngine(),
-            TimeProvider.System);
+            TimeProvider.System,
+            new SeatAllocationOptions());
         var result = await service.PublishAsync(
             new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal)),
             seeded.CourseId,
@@ -368,7 +370,7 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
         SetVerifiedApplication(application, reviewer.Id, ApplicantCategory.General, 90m);
         await context.SaveChangesAsync();
         var actor = new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal));
-        var service = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System);
+        var service = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System, new SeatAllocationOptions());
 
         var first = await service.PublishAsync(actor, seeded.CourseId, "replay-key", CancellationToken.None);
         var runCount = await context.AllocationRuns.CountAsync();
@@ -410,8 +412,8 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
 
             await using var firstContext = database.CreateContext();
             await using var secondContext = database.CreateContext();
-            var firstService = new SeatAllocationService(new SeatAllocationRepository(firstContext), new AdmissionApplicationRepository(firstContext), new SeatAllocationEngine(), TimeProvider.System);
-            var secondService = new SeatAllocationService(new SeatAllocationRepository(secondContext), new AdmissionApplicationRepository(secondContext), new SeatAllocationEngine(), TimeProvider.System);
+            var firstService = new SeatAllocationService(new SeatAllocationRepository(firstContext), new AdmissionApplicationRepository(firstContext), new SeatAllocationEngine(), TimeProvider.System, new SeatAllocationOptions());
+            var secondService = new SeatAllocationService(new SeatAllocationRepository(secondContext), new AdmissionApplicationRepository(secondContext), new SeatAllocationEngine(), TimeProvider.System, new SeatAllocationOptions());
             var results = await Task.WhenAll(
                 firstService.PublishAsync(actor, seeded.CourseId, "concurrent-a", CancellationToken.None),
                 secondService.PublishAsync(actor, seeded.CourseId, "concurrent-b", CancellationToken.None));
@@ -448,7 +450,7 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
-        var service = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System);
+        var service = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System, new SeatAllocationOptions());
         var result = await service.PublishAsync(
             new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal)),
             seeded.CourseId,
@@ -459,6 +461,133 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
         Assert.Equal(0, await context.AllocationRuns.CountAsync());
         Assert.Equal(0, await context.AllocationRunItems.CountAsync());
         Assert.Equal(1, await context.ApplicationAllocations.CountAsync());
+    }
+
+    [RequiresDockerFact]
+    public async Task DeclineWritesPromotionAuditAndKeepsAllocationRanksValid()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        await using var context = database.CreateContext();
+        var reviewer = CreateUser($"reviewer-{Guid.NewGuid():N}@example.invalid");
+        var waitlistedUser = CreateUser($"waitlisted-{Guid.NewGuid():N}@example.invalid");
+        context.Users.AddRange(reviewer, waitlistedUser);
+        context.CourseSeatPlans.Add(new CourseSeatPlan { CourseId = seeded.CourseId, TotalSeats = 1, OpenSeats = 1 });
+        var allocated = await context.AdmissionApplications.SingleAsync(item => item.ApplicationId == seeded.ApplicationId);
+        SetVerifiedApplication(allocated, reviewer.Id, ApplicantCategory.General, 90m);
+        var waitlisted = CreateVerifiedApplication(waitlistedUser.Id, seeded.CourseId, reviewer.Id, ApplicantCategory.General, 80m);
+        context.AdmissionApplications.Add(waitlisted);
+        await context.SaveChangesAsync();
+        var actor = new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal));
+        var service = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System, new SeatAllocationOptions());
+        Assert.True((await service.PublishAsync(actor, seeded.CourseId, "decline-audit", CancellationToken.None)).Succeeded);
+
+        var studentService = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System, new SeatAllocationOptions());
+        var declined = await studentService.RespondToOfferAsync(
+            new AllocationActor(seeded.StudentUserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal)),
+            allocated.ApplicationId,
+            OfferResponseAction.Decline,
+            CancellationToken.None);
+
+        Assert.True(declined.Succeeded);
+        Assert.Single(await context.AllocationPromotionAudits.ToListAsync());
+        var allocations = await context.ApplicationAllocations.OrderBy(item => item.ApplicationId).ToListAsync();
+        Assert.Equal(AllocationOutcome.Released, allocations.Single(item => item.ApplicationId == allocated.ApplicationId).Outcome);
+        Assert.Equal(AllocationOutcome.Allocated, allocations.Single(item => item.ApplicationId == waitlisted.ApplicationId).Outcome);
+        Assert.Equal(1, allocations.Count(item => item.Outcome == AllocationOutcome.Allocated));
+        Assert.Equal(allocations.Count(item => item.Outcome == AllocationOutcome.Waitlisted),
+            allocations.Where(item => item.Outcome == AllocationOutcome.Waitlisted).Select(item => item.OpenWaitlistRank).Distinct().Count());
+    }
+
+    [RequiresDockerFact]
+    public async Task ConcurrentDeclineAndExpiryKeepOneSeatAndValidRanks()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        var reviewer = CreateUser($"reviewer-{Guid.NewGuid():N}@example.invalid");
+        var waitlistedUser = CreateUser($"waitlisted-{Guid.NewGuid():N}@example.invalid");
+        await using (var setup = database.CreateContext())
+        {
+            setup.Users.AddRange(reviewer, waitlistedUser);
+            setup.CourseSeatPlans.Add(new CourseSeatPlan { CourseId = seeded.CourseId, TotalSeats = 1, OpenSeats = 1 });
+            var allocated = await setup.AdmissionApplications.SingleAsync(item => item.ApplicationId == seeded.ApplicationId);
+            SetVerifiedApplication(allocated, reviewer.Id, ApplicantCategory.General, 90m);
+            setup.AdmissionApplications.Add(CreateVerifiedApplication(waitlistedUser.Id, seeded.CourseId, reviewer.Id, ApplicantCategory.General, 80m));
+            await setup.SaveChangesAsync();
+        }
+
+        var reviewerActor = new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal));
+        await using (var publishContext = database.CreateContext())
+        {
+            var publishService = new SeatAllocationService(new SeatAllocationRepository(publishContext), new AdmissionApplicationRepository(publishContext), new SeatAllocationEngine(), TimeProvider.System, new SeatAllocationOptions());
+            Assert.True((await publishService.PublishAsync(reviewerActor, seeded.CourseId, "concurrent-release", CancellationToken.None)).Succeeded);
+        }
+
+        var now = DateTimeOffset.UtcNow.AddDays(8);
+        await using var declineContext = database.CreateContext();
+        await using var expiryContext = database.CreateContext();
+        var declineService = new SeatAllocationService(new SeatAllocationRepository(declineContext), new AdmissionApplicationRepository(declineContext), new SeatAllocationEngine(), new FixedSqlTimeProvider(now), new SeatAllocationOptions());
+        var expiryService = new SeatAllocationService(new SeatAllocationRepository(expiryContext), new AdmissionApplicationRepository(expiryContext), new SeatAllocationEngine(), new FixedSqlTimeProvider(now), new SeatAllocationOptions());
+        var declineTask = declineService.RespondToOfferAsync(
+            new AllocationActor(seeded.StudentUserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal)),
+            seeded.ApplicationId,
+            OfferResponseAction.Decline,
+            CancellationToken.None);
+        var expiryTask = expiryService.ExpireOffersAsync(reviewerActor, seeded.CourseId, CancellationToken.None);
+        await Task.WhenAll(declineTask, expiryTask);
+        var declineResult = await declineTask;
+        var expiryResult = await expiryTask;
+
+        Assert.True(declineResult.Succeeded || expiryResult.Succeeded);
+        await using var verify = database.CreateContext();
+        var current = await verify.ApplicationAllocations.ToListAsync();
+        Assert.Equal(1, current.Count(item => item.Outcome == AllocationOutcome.Allocated));
+        Assert.Equal(current.Count(item => item.Outcome == AllocationOutcome.Waitlisted),
+            current.Where(item => item.Outcome == AllocationOutcome.Waitlisted).Select(item => item.OpenWaitlistRank).Distinct().Count());
+        Assert.Equal(1, await verify.AllocationPromotionAudits.CountAsync());
+        var allocatedApplicationIds = current.Where(item => item.Outcome == AllocationOutcome.Allocated).Select(item => item.ApplicationId).ToArray();
+        var allocatedStudentIds = await verify.AdmissionApplications
+            .Where(application => allocatedApplicationIds.Contains(application.ApplicationId))
+            .Select(application => application.StudentUserId)
+            .ToListAsync();
+        Assert.Equal(allocatedStudentIds.Count, allocatedStudentIds.Distinct().Count());
+    }
+
+    [RequiresDockerFact]
+    public async Task ExpiryFailureRollsBackReleaseAndPromotion()
+    {
+        var seeded = await CreateSeededDatabaseAsync(AdmissionStatus.Draft);
+        await using var database = seeded.Database;
+        var reviewer = CreateUser($"reviewer-{Guid.NewGuid():N}@example.invalid");
+        var waitlistedUser = CreateUser($"waitlisted-{Guid.NewGuid():N}@example.invalid");
+        await using (var setup = database.CreateContext())
+        {
+            setup.Users.AddRange(reviewer, waitlistedUser);
+            setup.CourseSeatPlans.Add(new CourseSeatPlan { CourseId = seeded.CourseId, TotalSeats = 1, OpenSeats = 1 });
+            var allocated = await setup.AdmissionApplications.SingleAsync(item => item.ApplicationId == seeded.ApplicationId);
+            SetVerifiedApplication(allocated, reviewer.Id, ApplicantCategory.General, 90m);
+            setup.AdmissionApplications.Add(CreateVerifiedApplication(waitlistedUser.Id, seeded.CourseId, reviewer.Id, ApplicantCategory.General, 80m));
+            await setup.SaveChangesAsync();
+        }
+
+        await using (var context = database.CreateContext())
+        {
+            var service = new SeatAllocationService(new SeatAllocationRepository(context), new AdmissionApplicationRepository(context), new SeatAllocationEngine(), TimeProvider.System, new SeatAllocationOptions());
+            Assert.True((await service.PublishAsync(new AllocationActor(reviewer.Id, new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal)), seeded.CourseId, "expiry-rollback-publish", CancellationToken.None)).Succeeded);
+        }
+
+        await using var actionContext = database.CreateContext();
+        var expiryService = new SeatAllocationService(new SeatAllocationRepository(actionContext), new AdmissionApplicationRepository(actionContext), new SeatAllocationEngine(), new FixedSqlTimeProvider(DateTimeOffset.UtcNow.AddDays(8)), new SeatAllocationOptions());
+        var result = await expiryService.ExpireOffersAsync(
+            new AllocationActor("missing-user", new HashSet<string>([RoleNames.AdmissionsOfficer], StringComparer.Ordinal)),
+            seeded.CourseId,
+            CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(0, await actionContext.AllocationPromotionAudits.CountAsync());
+        var allocation = await actionContext.ApplicationAllocations.SingleAsync(item => item.ApplicationId == seeded.ApplicationId);
+        Assert.Equal(AllocationOutcome.Allocated, allocation.Outcome);
+        Assert.Equal(AllocationOfferResponse.Pending, allocation.OfferResponse);
     }
 
     private async Task<SeededDatabase> CreateSeededDatabaseAsync(AdmissionStatus status)
@@ -592,6 +721,11 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture)
         var sqlException = exception.InnerException as SqlException ?? exception.GetBaseException() as SqlException;
         Assert.NotNull(sqlException);
         Assert.Contains(sqlException!.Number, expectedNumbers);
+    }
+
+    private sealed class FixedSqlTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
     private sealed record SeededDatabase(SqlTestDatabase Database, string StudentUserId, int CourseId, long ApplicationId);

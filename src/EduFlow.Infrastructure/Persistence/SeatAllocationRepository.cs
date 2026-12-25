@@ -1,4 +1,5 @@
 using System.Data;
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -284,6 +285,230 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
                     allocation.Application!.StudentUserId == studentUserId,
                 cancellationToken);
 
+    public async Task<OfferActionPersistenceResult> RespondToOfferAsync(
+        long applicationId,
+        string studentUserId,
+        OfferResponseAction action,
+        DateTimeOffset now,
+        int offerDays,
+        Func<SeatAllocationSeatPlan, IReadOnlyList<SeatAllocationCandidate>, SeatAllocationResult> allocate,
+        Func<SeatAllocationResult, ReleasedSeat, SeatAllocationPromotionResult> promote,
+        CancellationToken cancellationToken)
+    {
+        IDbContextTransaction? transaction = null;
+        try
+        {
+            transaction = await BeginCourseTransactionAsyncForApplication(applicationId, cancellationToken);
+            var allocation = await dbContext.ApplicationAllocations
+                .Include(item => item.Application)
+                .SingleOrDefaultAsync(item => item.ApplicationId == applicationId, cancellationToken);
+            if (allocation?.Application is null || allocation.Application.StudentUserId != studentUserId)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return new OfferActionPersistenceResult(
+                    OfferActionPersistenceStatus.Rejected,
+                    null,
+                    "Allocation offer not found for this student.");
+            }
+
+            if (!await dbContext.AllocationRuns.AnyAsync(run => run.CourseId == allocation.CourseId, cancellationToken))
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return new OfferActionPersistenceResult(
+                    OfferActionPersistenceStatus.Rejected,
+                    null,
+                    "The allocation run is not published.");
+            }
+
+            if (action == OfferResponseAction.Accept &&
+                allocation.Outcome == AllocationOutcome.Allocated &&
+                allocation.OfferResponse == AllocationOfferResponse.Accepted)
+            {
+                await CommitAsync(transaction, cancellationToken);
+                return new OfferActionPersistenceResult(OfferActionPersistenceStatus.Idempotent, allocation, null);
+            }
+            if (action == OfferResponseAction.Decline &&
+                allocation.Outcome == AllocationOutcome.Released &&
+                allocation.OfferResponse == AllocationOfferResponse.Declined)
+            {
+                await CommitAsync(transaction, cancellationToken);
+                return new OfferActionPersistenceResult(OfferActionPersistenceStatus.Idempotent, allocation, null);
+            }
+            if (allocation.Outcome != AllocationOutcome.Allocated ||
+                allocation.OfferResponse != AllocationOfferResponse.Pending)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return new OfferActionPersistenceResult(
+                    OfferActionPersistenceStatus.Conflict,
+                    null,
+                    "This offer can no longer be changed.");
+            }
+            if (allocation.OfferDeadlineUtc is null || allocation.OfferDeadlineUtc <= now)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return new OfferActionPersistenceResult(
+                    OfferActionPersistenceStatus.Conflict,
+                    null,
+                    "This offer has expired.");
+            }
+
+            if (action == OfferResponseAction.Accept)
+            {
+                allocation.OfferResponse = AllocationOfferResponse.Accepted;
+                allocation.UpdatedUtc = now;
+                await dbContext.SaveChangesAsync(cancellationToken);
+                await CommitAsync(transaction, cancellationToken);
+                return new OfferActionPersistenceResult(OfferActionPersistenceStatus.Applied, allocation, null);
+            }
+
+            var plan = await dbContext.CourseSeatPlans.SingleOrDefaultAsync(
+                seatPlan => seatPlan.CourseId == allocation.CourseId,
+                cancellationToken);
+            if (plan is null)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return new OfferActionPersistenceResult(
+                    OfferActionPersistenceStatus.Rejected,
+                    null,
+                    "The course seat plan is missing.");
+            }
+
+            var batch = await ApplyReleaseBatchAsync(
+                allocation.CourseId,
+                studentUserId,
+                now,
+                offerDays,
+                [new ReleaseRequest(applicationId, AllocationOfferResponse.Declined)],
+                plan,
+                allocate,
+                promote,
+                cancellationToken);
+            await CommitAsync(transaction, cancellationToken);
+            return new OfferActionPersistenceResult(
+                OfferActionPersistenceStatus.Applied,
+                batch.Allocations[applicationId],
+                null);
+        }
+        catch (CourseLockUnavailableException)
+        {
+            return new OfferActionPersistenceResult(
+                OfferActionPersistenceStatus.Conflict,
+                null,
+                "Another offer action is already in progress for this course.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
+        {
+            await RollbackAsync(transaction, cancellationToken);
+            return new OfferActionPersistenceResult(
+                OfferActionPersistenceStatus.Conflict,
+                null,
+                "The offer response conflicted with another course update.");
+        }
+        catch (DbUpdateException)
+        {
+            await RollbackAsync(transaction, cancellationToken);
+            return new OfferActionPersistenceResult(
+                OfferActionPersistenceStatus.Rejected,
+                null,
+                "The offer response could not be committed.");
+        }
+        catch
+        {
+            await RollbackAsync(transaction, cancellationToken);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync();
+            }
+        }
+    }
+
+    public async Task<OfferExpiryPersistenceResult> ExpireOffersAsync(
+        int courseId,
+        string actorUserId,
+        DateTimeOffset now,
+        int offerDays,
+        Func<SeatAllocationSeatPlan, IReadOnlyList<SeatAllocationCandidate>, SeatAllocationResult> allocate,
+        Func<SeatAllocationResult, ReleasedSeat, SeatAllocationPromotionResult> promote,
+        CancellationToken cancellationToken)
+    {
+        IDbContextTransaction? transaction = null;
+        try
+        {
+            transaction = await BeginCourseTransactionAsync(courseId, cancellationToken);
+            if (!await dbContext.AllocationRuns.AnyAsync(run => run.CourseId == courseId, cancellationToken))
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return new OfferExpiryPersistenceResult(false, 0, 0, "The allocation run is not published.");
+            }
+
+            var expired = await dbContext.ApplicationAllocations
+                .Where(item => item.CourseId == courseId &&
+                    item.Outcome == AllocationOutcome.Allocated &&
+                    item.OfferResponse == AllocationOfferResponse.Pending &&
+                    item.OfferDeadlineUtc != null && item.OfferDeadlineUtc < now)
+                .OrderBy(item => item.OfferDeadlineUtc)
+                .ThenBy(item => item.ApplicationId)
+                .ToListAsync(cancellationToken);
+            if (expired.Count == 0)
+            {
+                await CommitAsync(transaction, cancellationToken);
+                return new OfferExpiryPersistenceResult(true, 0, 0, null);
+            }
+
+            var plan = await dbContext.CourseSeatPlans.SingleOrDefaultAsync(
+                seatPlan => seatPlan.CourseId == courseId,
+                cancellationToken);
+            if (plan is null)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return new OfferExpiryPersistenceResult(false, 0, 0, "The course seat plan is missing.");
+            }
+
+            var batch = await ApplyReleaseBatchAsync(
+                courseId,
+                actorUserId,
+                now,
+                offerDays,
+                expired.Select(item => new ReleaseRequest(item.ApplicationId, AllocationOfferResponse.Expired)).ToArray(),
+                plan,
+                allocate,
+                promote,
+                cancellationToken);
+            await CommitAsync(transaction, cancellationToken);
+            return new OfferExpiryPersistenceResult(true, expired.Count, batch.PromotedCount, null);
+        }
+        catch (CourseLockUnavailableException)
+        {
+            return new OfferExpiryPersistenceResult(false, 0, 0, "Another offer action is already in progress for this course.");
+        }
+        catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
+        {
+            await RollbackAsync(transaction, cancellationToken);
+            return new OfferExpiryPersistenceResult(false, 0, 0, "Offer expiry conflicted with another course update.");
+        }
+        catch (DbUpdateException)
+        {
+            await RollbackAsync(transaction, cancellationToken);
+            return new OfferExpiryPersistenceResult(false, 0, 0, "Offer expiry could not be committed.");
+        }
+        catch
+        {
+            await RollbackAsync(transaction, cancellationToken);
+            throw;
+        }
+        finally
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync();
+            }
+        }
+    }
+
     public async Task<bool> SaveSeatPlanAsync(
         CourseSeatPlan seatPlan,
         byte[] originalRowVersion,
@@ -352,6 +577,250 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
     {
         dbContext.AllocationRuns.Add(run);
         await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<ReleaseBatchResult> ApplyReleaseBatchAsync(
+        int courseId,
+        string actorUserId,
+        DateTimeOffset now,
+        int offerDays,
+        IReadOnlyList<ReleaseRequest> releases,
+        CourseSeatPlan plan,
+        Func<SeatAllocationSeatPlan, IReadOnlyList<SeatAllocationCandidate>, SeatAllocationResult> allocate,
+        Func<SeatAllocationResult, ReleasedSeat, SeatAllocationPromotionResult> promote,
+        CancellationToken cancellationToken)
+    {
+        _ = allocate;
+        var currentState = await LoadCurrentAllocationStateAsync(courseId, plan, cancellationToken);
+        var currentResult = currentState.Result;
+        var audits = new List<PromotionWorkItem>();
+        foreach (var release in releases)
+        {
+            var releasedApplicant = currentResult.Applicants.SingleOrDefault(
+                applicant => applicant.ApplicationId == release.ApplicationId);
+            if (releasedApplicant is null ||
+                releasedApplicant.Outcome != AllocationOutcome.Allocated ||
+                releasedApplicant.SeatPool is null)
+            {
+                continue;
+            }
+
+            var before = currentResult;
+            var promotion = promote(
+                before,
+                new ReleasedSeat(releasedApplicant.SeatPool.Value, releasedApplicant.ApplicationId));
+            currentResult = promotion.Allocation;
+            if (promotion.PromotedApplicationId is long promotedApplicationId)
+            {
+                var promotedApplicant = before.Applicants.Single(applicant => applicant.ApplicationId == promotedApplicationId);
+                audits.Add(new PromotionWorkItem(
+                    releasedApplicant.ApplicationId,
+                    promotedApplicationId,
+                    releasedApplicant.SeatPool.Value,
+                    GetPoolRank(promotedApplicant, releasedApplicant.SeatPool.Value)));
+            }
+        }
+
+        var allocatedCount = currentResult.Applicants.Count(applicant => applicant.Outcome == AllocationOutcome.Allocated);
+        var waitlistedCount = currentResult.Applicants.Count(applicant => applicant.Outcome == AllocationOutcome.Waitlisted);
+        var promotionRun = new AllocationRun
+        {
+            CourseId = courseId,
+            TriggeredByUserId = actorUserId,
+            StartedUtc = now,
+            CompletedUtc = now,
+            Mode = AllocationRunMode.Promotion,
+            SeatPlanVersion = NormalizeVersion(plan.RowVersion),
+            IdempotencyKey = $"promotion-{Guid.NewGuid():N}",
+            InputFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"promotion:{courseId}:{now.UtcDateTime.Ticks}:{string.Join(',', releases.Select(item => item.ApplicationId))}"))).ToLowerInvariant(),
+            InputSnapshotSummary = JsonSerializer.Serialize(releases.Select(item => new
+            {
+                item.ApplicationId,
+                item.Response
+            })),
+            ResultSummary = JsonSerializer.Serialize(new
+            {
+                Allocated = allocatedCount,
+                Waitlisted = waitlistedCount,
+                Promoted = audits.Count
+            }),
+            EligibleCount = currentResult.Applicants.Length,
+            AllocatedCount = allocatedCount,
+            WaitlistedCount = waitlistedCount,
+            VacantSeatCount = Math.Max(0, currentResult.SeatPlan.TotalSeats - allocatedCount)
+        };
+        dbContext.AllocationRuns.Add(promotionRun);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var releasedResponses = releases.ToDictionary(item => item.ApplicationId, item => item.Response);
+        var promotedIds = audits.Select(item => item.PromotedApplicationId).ToHashSet();
+        var finalById = currentResult.Applicants.ToDictionary(item => item.ApplicationId);
+        var deadline = now.AddDays(offerDays);
+        foreach (var allocation in currentState.Allocations.Values)
+        {
+            var final = finalById[allocation.ApplicationId];
+            var changed = allocation.Outcome != final.Outcome ||
+                allocation.SeatPool != final.SeatPool ||
+                allocation.OverallMeritRank != final.MeritRank ||
+                allocation.OpenWaitlistRank != final.OpenWaitlistRank ||
+                allocation.CategoryWaitlistRank != final.CategoryWaitlistRank;
+            if (!changed)
+            {
+                continue;
+            }
+
+            allocation.Outcome = final.Outcome;
+            allocation.SeatPool = final.SeatPool;
+            allocation.OverallMeritRank = final.MeritRank;
+            allocation.OpenWaitlistRank = final.OpenWaitlistRank;
+            allocation.CategoryWaitlistRank = final.CategoryWaitlistRank;
+            allocation.UpdatedUtc = now;
+            allocation.LastRunId = promotionRun.RunId;
+            if (promotedIds.Contains(allocation.ApplicationId))
+            {
+                allocation.OfferDeadlineUtc = deadline;
+                allocation.OfferResponse = AllocationOfferResponse.Pending;
+            }
+            else if (releasedResponses.TryGetValue(allocation.ApplicationId, out var response))
+            {
+                allocation.OfferDeadlineUtc = null;
+                allocation.OfferResponse = response;
+            }
+            else if (final.Outcome == AllocationOutcome.Waitlisted)
+            {
+                allocation.OfferDeadlineUtc = null;
+                allocation.OfferResponse = null;
+            }
+        }
+
+        foreach (var audit in audits)
+        {
+            dbContext.AllocationPromotionAudits.Add(new AllocationPromotionAudit
+            {
+                RunId = promotionRun.RunId,
+                CourseId = courseId,
+                ReleasedApplicationId = audit.ReleasedApplicationId,
+                PromotedApplicationId = audit.PromotedApplicationId,
+                SeatPool = audit.SeatPool,
+                PriorWaitlistRank = audit.PriorWaitlistRank,
+                ActorUserId = actorUserId,
+                PromotedUtc = now
+            });
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return new ReleaseBatchResult(
+            currentState.Allocations,
+            audits.Count,
+            promotionRun.RunId);
+    }
+
+    private async Task<CurrentAllocationState> LoadCurrentAllocationStateAsync(
+        int courseId,
+        CourseSeatPlan plan,
+        CancellationToken cancellationToken)
+    {
+        var allocations = await dbContext.ApplicationAllocations
+            .Where(item => item.CourseId == courseId)
+            .ToListAsync(cancellationToken);
+        var applicationIds = allocations.Select(item => item.ApplicationId).ToArray();
+        var items = await dbContext.AllocationRunItems
+            .Where(item => applicationIds.Contains(item.ApplicationId))
+            .OrderBy(item => item.RunId)
+            .ToListAsync(cancellationToken);
+        var itemByApplication = items
+            .GroupBy(item => item.ApplicationId)
+            .ToDictionary(group => group.Key, group => group.First());
+        var applicants = allocations.Select(allocation =>
+        {
+            if (!itemByApplication.TryGetValue(allocation.ApplicationId, out var item))
+            {
+                throw new InvalidOperationException($"Allocation run item is missing for application {allocation.ApplicationId}.");
+            }
+
+            return new SeatAllocationApplicantResult(
+                allocation.ApplicationId,
+                allocation.ApplicantCategory,
+                item.MeritScore,
+                item.RankingTimestampUtc,
+                allocation.OverallMeritRank,
+                allocation.Outcome,
+                allocation.SeatPool,
+                allocation.OpenWaitlistRank,
+                allocation.CategoryWaitlistRank);
+        }).ToImmutableArray();
+        return new CurrentAllocationState(
+            new SeatAllocationResult(
+                new SeatAllocationSeatPlan(
+                    plan.TotalSeats,
+                    plan.OpenSeats,
+                    plan.OBCSeats,
+                    plan.SCSeats,
+                    plan.STSeats,
+                    plan.EWSSeats),
+                applicants),
+            allocations.ToDictionary(item => item.ApplicationId));
+    }
+
+    private async Task<IDbContextTransaction?> BeginCourseTransactionAsyncForApplication(
+        long applicationId,
+        CancellationToken cancellationToken)
+    {
+        var courseId = await dbContext.ApplicationAllocations
+            .Where(item => item.ApplicationId == applicationId)
+            .Select(item => (int?)item.CourseId)
+            .SingleOrDefaultAsync(cancellationToken);
+        return courseId is null
+            ? null
+            : await BeginCourseTransactionAsync(courseId.Value, cancellationToken);
+    }
+
+    private async Task<IDbContextTransaction?> BeginCourseTransactionAsync(
+        int courseId,
+        CancellationToken cancellationToken)
+    {
+        if (!dbContext.Database.IsRelational())
+        {
+            return null;
+        }
+
+        var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        if (dbContext.Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer" &&
+            !await AcquireCourseLockAsync(courseId, cancellationToken))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            await transaction.DisposeAsync();
+            throw new CourseLockUnavailableException();
+        }
+
+        return transaction;
+    }
+
+    private static int GetPoolRank(SeatAllocationApplicantResult applicant, AllocationSeatPool pool) =>
+        pool == AllocationSeatPool.Open
+            ? applicant.OpenWaitlistRank ?? throw new InvalidOperationException("Open waitlist rank is missing.")
+            : applicant.CategoryWaitlistRank ?? throw new InvalidOperationException("Category waitlist rank is missing.");
+
+    private sealed record ReleaseRequest(long ApplicationId, AllocationOfferResponse Response);
+
+    private sealed record PromotionWorkItem(
+        long ReleasedApplicationId,
+        long PromotedApplicationId,
+        AllocationSeatPool SeatPool,
+        int PriorWaitlistRank);
+
+    private sealed record CurrentAllocationState(
+        SeatAllocationResult Result,
+        Dictionary<long, ApplicationAllocation> Allocations);
+
+    private sealed record ReleaseBatchResult(
+        Dictionary<long, ApplicationAllocation> Allocations,
+        int PromotedCount,
+        long PromotionRunId);
+
+    private sealed class CourseLockUnavailableException : Exception
+    {
     }
 
     private async Task<bool> AcquireCourseLockAsync(int courseId, CancellationToken cancellationToken)

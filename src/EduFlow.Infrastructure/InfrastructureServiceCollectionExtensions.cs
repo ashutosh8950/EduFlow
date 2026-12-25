@@ -39,6 +39,10 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IAdmissionApplicationRepository, AdmissionApplicationRepository>();
         services.AddScoped<IAdmissionApplicationService, AdmissionApplicationService>();
         services.AddScoped<ISeatAllocationRepository, SeatAllocationRepository>();
+        var configuredOfferDays = int.TryParse(configuration["SeatAllocation:OfferDays"], out var offerDays)
+            ? Math.Max(0, offerDays)
+            : 7;
+        services.AddSingleton(new SeatAllocationOptions { OfferDays = configuredOfferDays });
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<SeatAllocationEngine>();
         services.AddScoped<ISeatAllocationService, SeatAllocationService>();

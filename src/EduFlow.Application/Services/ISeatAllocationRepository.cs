@@ -25,6 +25,23 @@ public interface ISeatAllocationRepository
         long applicationId,
         string studentUserId,
         CancellationToken cancellationToken);
+    Task<OfferActionPersistenceResult> RespondToOfferAsync(
+        long applicationId,
+        string studentUserId,
+        OfferResponseAction action,
+        DateTimeOffset now,
+        int offerDays,
+        Func<SeatAllocationSeatPlan, IReadOnlyList<SeatAllocationCandidate>, SeatAllocationResult> allocate,
+        Func<SeatAllocationResult, ReleasedSeat, SeatAllocationPromotionResult> promote,
+        CancellationToken cancellationToken);
+    Task<OfferExpiryPersistenceResult> ExpireOffersAsync(
+        int courseId,
+        string actorUserId,
+        DateTimeOffset now,
+        int offerDays,
+        Func<SeatAllocationSeatPlan, IReadOnlyList<SeatAllocationCandidate>, SeatAllocationResult> allocate,
+        Func<SeatAllocationResult, ReleasedSeat, SeatAllocationPromotionResult> promote,
+        CancellationToken cancellationToken);
     Task<bool> SaveSeatPlanAsync(CourseSeatPlan seatPlan, byte[] originalRowVersion, CancellationToken cancellationToken);
     Task<bool> CreateSeatPlanAsync(CourseSeatPlan seatPlan, CancellationToken cancellationToken);
     Task<bool> SaveMeritReviewAsync(AdmissionApplication application, byte[] originalRowVersion, CancellationToken cancellationToken);
