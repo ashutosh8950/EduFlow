@@ -1,0 +1,55 @@
+@using EduFlow.Application.Allocation
+@model EduFlow.Web.Models.StudentAllocationPageViewModel
+@{
+    ViewData["Title"] = "My allocation";
+}
+
+<div class="page-heading">
+    <p class="eyebrow mb-2">Student workspace</p>
+    <h1 class="mb-2">My allocation</h1>
+    <p class="mb-0">@Model.Reference — @Model.CourseCode — @Model.CourseName</p>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.Error) && Model.Allocation is null)
+{
+    <div class="alert alert-info" role="status">No allocation result yet.</div>
+}
+else if (Model.Allocation is not null)
+{
+    <div class="card mb-4">
+        <div class="card-body">
+            <dl class="row mb-0">
+                <dt class="col-sm-4">Outcome</dt><dd class="col-sm-8"><span class="status-badge status-@Model.Allocation.Outcome.ToString().ToLowerInvariant()">@Model.Allocation.Outcome</span></dd>
+                <dt class="col-sm-4">Seat pool</dt><dd class="col-sm-8">@(Model.Allocation.SeatPool?.ToString() ?? "—")</dd>
+                @if (Model.Allocation.Outcome == AllocationOutcome.Waitlisted)
+                {
+                    <dt class="col-sm-4">Open waitlist rank</dt><dd class="col-sm-8">@(Model.Allocation.OpenWaitlistRank?.ToString() ?? "—")</dd>
+                    @if (Model.Allocation.CategoryWaitlistRank is not null)
+                    {
+                        <dt class="col-sm-4">Category waitlist rank</dt><dd class="col-sm-8">@Model.Allocation.CategoryWaitlistRank</dd>
+                    }
+                }
+                <dt class="col-sm-4">Offer deadline</dt><dd class="col-sm-8">@(Model.Allocation.OfferDeadlineUtc?.ToLocalTime().ToString("g") ?? "—")</dd>
+                <dt class="col-sm-4">Offer response</dt><dd class="col-sm-8">@(Model.Allocation.OfferResponse?.ToString() ?? "—")</dd>
+            </dl>
+        </div>
+    </div>
+
+    @if (Model.CanRespond)
+    {
+        <div class="d-flex gap-2">
+            <form asp-action="RespondToOffer" asp-route-id="@Model.ApplicationId" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="action" value="Accept" />
+                <button class="btn btn-primary" type="submit">Accept offer</button>
+            </form>
+            <form asp-action="RespondToOffer" asp-route-id="@Model.ApplicationId" method="post" data-confirm="Decline this offer? The seat will be released.">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="action" value="Decline" />
+                <button class="btn btn-outline-danger" type="submit">Decline offer</button>
+            </form>
+        </div>
+    }
+}
+
+<a class="btn btn-outline-secondary mt-4" asp-action="ApplicationDetails" asp-route-id="@Model.ApplicationId">Back to application</a>

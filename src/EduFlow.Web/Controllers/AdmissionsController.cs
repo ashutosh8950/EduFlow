@@ -1,7 +1,9 @@
 using EduFlow.Application.Domain;
 using EduFlow.Application.Services;
+using EduFlow.Infrastructure.Identity;
 using EduFlow.Web.Models;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 
@@ -11,7 +13,8 @@ namespace EduFlow.Web.Controllers;
 public sealed class AdmissionsController(
     IAdmissionApplicationService admissionService,
     ISeatAllocationService seatAllocationService,
-    ICourseService courseService) : Controller
+    ICourseService courseService,
+    UserManager<ApplicationUser> userManager) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(
@@ -214,7 +217,7 @@ public sealed class AdmissionsController(
 
     private static ReviewApplicationDetailsViewModel ToDetails(ReviewApplicationDto a) =>
         new(a.ApplicationId, a.Reference, a.CourseCode, a.CourseName, a.PersonalStatement, a.CreatedUtc, a.SubmittedUtc,
-            a.Status, a.RowVersion, a.StatusHistory);
+            a.Status, a.RowVersion, a.StatusHistory, a.Category, a.MeritScore, a.CategoryVerified);
 
     private static ReviewApplicationViewModel ToReviewModel(ReviewApplicationDto a)
     {
@@ -259,6 +262,7 @@ public sealed class AdmissionsController(
             CourseCode = course.Code,
             CourseName = course.Name,
             Preview = preview.Value,
+            ApplicantNames = await GetApplicantNamesAsync(preview.Value, cancellationToken),
             Error = ModelState.IsValid
                 ? preview.Error
                 : string.Join(" ", ModelState.Values
@@ -270,5 +274,37 @@ public sealed class AdmissionsController(
                 : idempotencyKey
         };
         return View(model);
+    }
+
+    private async Task<IReadOnlyDictionary<long, string>> GetApplicantNamesAsync(
+        AllocationPreviewDto? preview,
+        CancellationToken cancellationToken)
+    {
+        if (preview is null)
+        {
+            return new Dictionary<long, string>();
+        }
+
+        var ids = preview.Result.Applicants.Select(item => item.ApplicationId)
+            .Concat(preview.ExcludedApprovedApplications.Select(item => item.ApplicationId))
+            .Distinct()
+            .ToArray();
+        var names = new Dictionary<long, string>();
+        foreach (var applicationId in ids)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var application = await admissionService.GetReviewApplicationAsync(applicationId, cancellationToken);
+            if (application is null)
+            {
+                continue;
+            }
+
+            var user = await userManager.FindByIdAsync(application.StudentUserId);
+            names[applicationId] = user is null
+                ? "Student"
+                : $"{user.FirstName} {user.LastName}".Trim();
+        }
+
+        return names;
     }
 }

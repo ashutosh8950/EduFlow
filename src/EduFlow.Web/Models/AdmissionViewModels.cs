@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using EduFlow.Application.Allocation;
 using EduFlow.Application.Domain;
 using EduFlow.Application.Services;
 
@@ -58,7 +59,8 @@ public sealed record StudentApplicationListItemViewModel(
 public sealed record StudentApplicationDetailsViewModel(
     long ApplicationId, string Reference, string CourseCode, string CourseName, string? PersonalStatement,
     DateTimeOffset CreatedUtc, DateTimeOffset? SubmittedUtc, AdmissionStatus Status,
-    IReadOnlyList<PublicApplicationHistoryDto> StatusHistory);
+    IReadOnlyList<PublicApplicationHistoryDto> StatusHistory,
+    StudentAllocationDto? Allocation = null);
 
 public sealed record ReviewApplicationListItemViewModel(
     long ApplicationId, string Reference, string StudentName, string StudentEmail, string CourseCode, string CourseName,
@@ -87,7 +89,10 @@ public sealed class AdmissionsQueueViewModel
 public sealed record ReviewApplicationDetailsViewModel(
     long ApplicationId, string Reference, string CourseCode, string CourseName, string? PersonalStatement,
     DateTimeOffset CreatedUtc, DateTimeOffset? SubmittedUtc, AdmissionStatus Status,
-    byte[] RowVersion, IReadOnlyList<ApplicationHistoryDto> StatusHistory)
+    byte[] RowVersion, IReadOnlyList<ApplicationHistoryDto> StatusHistory,
+    ApplicantCategory? Category = null,
+    decimal? MeritScore = null,
+    bool CategoryVerified = false)
 {
     public bool CanReview => AdmissionStatusTransitions.GetReviewTargets(Status).Count > 0;
 }

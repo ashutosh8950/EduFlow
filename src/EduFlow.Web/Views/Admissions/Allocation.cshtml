@@ -48,19 +48,22 @@
     <div class="card mb-4">
         <div class="card-body d-flex flex-wrap gap-4">
             <span><strong>@preview.Result.Applicants.Length</strong> eligible applicants</span>
-            <span><strong>@preview.Result.Applicants.Count(item => item.Outcome == AllocationOutcome.Allocated)</strong> allocated</span>
+            @{ var allocatedCount = preview.Result.Applicants.Count(item => item.Outcome == AllocationOutcome.Allocated); }
+            <span><strong>@allocatedCount</strong> allocated</span>
             <span><strong>@preview.Result.Applicants.Count(item => item.Outcome == AllocationOutcome.Waitlisted)</strong> waitlisted</span>
+            <span><strong>@Math.Max(0, preview.Result.SeatPlan.TotalSeats - allocatedCount)</strong> vacant seats</span>
         </div>
     </div>
 
     <div class="table-responsive mb-4">
         <table class="table align-middle">
-            <thead><tr><th scope="col">Application</th><th scope="col">Category</th><th scope="col">Merit rank</th><th scope="col">Outcome</th><th scope="col">Pool / waitlist</th></tr></thead>
+            <thead><tr><th scope="col">Application</th><th scope="col">Student</th><th scope="col">Category</th><th scope="col">Merit rank</th><th scope="col">Outcome</th><th scope="col">Pool / waitlist</th></tr></thead>
             <tbody>
             @foreach (var applicant in preview.Result.Applicants)
             {
                 <tr>
-                    <td>@applicant.ApplicationId</td>
+                    <td>APP-@applicant.ApplicationId.ToString("D8")</td>
+                    <td>@(Model.ApplicantNames.TryGetValue(applicant.ApplicationId, out var studentName) ? studentName : "Student")</td>
                     <td>@applicant.Category</td>
                     <td>@applicant.MeritRank</td>
                     <td><span class="status-badge status-@applicant.Outcome.ToString().ToLowerInvariant()">@applicant.Outcome</span></td>

@@ -517,6 +517,8 @@ public sealed class SeatAllocationServiceTests
         Assert.Equal(AllocationOfferResponse.Accepted, (await context.ApplicationAllocations.SingleAsync()).OfferResponse);
         Assert.True(repeated.Succeeded);
         Assert.Equal(AllocationOutcome.Allocated, repeated.Value!.Outcome);
+        var studentResult = await service.GetStudentAllocationAsync(actor, application.ApplicationId, CancellationToken.None);
+        Assert.Equal(AllocationOfferResponse.Accepted, studentResult.Value!.OfferResponse);
     }
 
     [Fact]

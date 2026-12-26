@@ -19,7 +19,7 @@
 }
 
 <div asp-validation-summary="ModelOnly" class="text-danger mb-3" role="alert"></div>
-<form asp-action="Seats" asp-route-id="@Model.CourseId" method="post">
+<form asp-action="Seats" asp-route-id="@Model.CourseId" method="post" data-seat-plan>
     @Html.AntiForgeryToken()
     <input asp-for="RowVersion" type="hidden" />
     <div class="card">
@@ -27,31 +27,31 @@
             <div class="row g-3">
                 <div class="col-12 col-md-4">
                     <label asp-for="TotalSeats" class="form-label"></label>
-                    <input asp-for="TotalSeats" class="form-control" type="number" min="0" />
+                    <input asp-for="TotalSeats" class="form-control" type="number" min="0" data-seat-total />
                     <span asp-validation-for="TotalSeats" class="text-danger"></span>
                 </div>
                 <div class="col-12 col-md-4">
                     <label asp-for="OBCSeats" class="form-label"></label>
-                    <input asp-for="OBCSeats" class="form-control" type="number" min="0" />
+                    <input asp-for="OBCSeats" class="form-control" type="number" min="0" data-seat-reserved />
                     <span asp-validation-for="OBCSeats" class="text-danger"></span>
                 </div>
                 <div class="col-12 col-md-4">
                     <label asp-for="SCSeats" class="form-label"></label>
-                    <input asp-for="SCSeats" class="form-control" type="number" min="0" />
+                    <input asp-for="SCSeats" class="form-control" type="number" min="0" data-seat-reserved />
                     <span asp-validation-for="SCSeats" class="text-danger"></span>
                 </div>
                 <div class="col-12 col-md-4">
                     <label asp-for="STSeats" class="form-label"></label>
-                    <input asp-for="STSeats" class="form-control" type="number" min="0" />
+                    <input asp-for="STSeats" class="form-control" type="number" min="0" data-seat-reserved />
                     <span asp-validation-for="STSeats" class="text-danger"></span>
                 </div>
                 <div class="col-12 col-md-4">
                     <label asp-for="EWSSeats" class="form-label"></label>
-                    <input asp-for="EWSSeats" class="form-control" type="number" min="0" />
+                    <input asp-for="EWSSeats" class="form-control" type="number" min="0" data-seat-reserved />
                     <span asp-validation-for="EWSSeats" class="text-danger"></span>
                 </div>
             </div>
-            <p class="mt-4 mb-0">General/Open seats (remainder): <strong>@Model.GeneralSeats</strong></p>
+            <p class="mt-4 mb-0">General/Open seats (remainder): <strong data-seat-general>@Model.GeneralSeats</strong></p>
             <p class="form-text">Total seats must equal the General/Open remainder plus all reserved quotas.</p>
         </div>
         <div class="card-footer d-flex gap-2">

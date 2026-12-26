@@ -82,7 +82,8 @@ public sealed record StudentAllocationDto(
     int? OpenWaitlistRank,
     int? CategoryWaitlistRank,
     DateTimeOffset UpdatedUtc,
-    DateTimeOffset? OfferDeadlineUtc);
+    DateTimeOffset? OfferDeadlineUtc,
+    AllocationOfferResponse? OfferResponse);
 
 public sealed class SeatAllocationOptions
 {
@@ -530,7 +531,8 @@ public sealed class SeatAllocationService(
                 allocation.OpenWaitlistRank,
                 allocation.CategoryWaitlistRank,
                 allocation.UpdatedUtc,
-                allocation.OfferDeadlineUtc));
+                allocation.OfferDeadlineUtc,
+                allocation.OfferResponse));
     }
 
     public async Task<SeatAllocationServiceResult<IReadOnlyList<AllocationRunSummaryDto>>> GetAllocationRunsAsync(
@@ -641,10 +643,15 @@ public sealed class SeatAllocationService(
 
     private static (string Error, string Field)? ValidateSeatPlan(CourseSeatPlanInput input)
     {
-        if (input.TotalSeats < 0 || input.OpenSeats < 0 || input.OBCSeats < 0 ||
+        if (input.TotalSeats < 0 || input.OBCSeats < 0 ||
             input.SCSeats < 0 || input.STSeats < 0 || input.EWSSeats < 0)
         {
             return ("Seat counts cannot be negative.", nameof(input.TotalSeats));
+        }
+
+        if (input.OpenSeats < 0)
+        {
+            return ("Reserved quotas exceed total seats.", nameof(input.TotalSeats));
         }
 
         var quotaTotal = (long)input.OpenSeats + input.OBCSeats + input.SCSeats + input.STSeats + input.EWSSeats;
@@ -680,7 +687,8 @@ public sealed class SeatAllocationService(
         allocation.OpenWaitlistRank,
         allocation.CategoryWaitlistRank,
         allocation.UpdatedUtc,
-        allocation.OfferDeadlineUtc);
+        allocation.OfferDeadlineUtc,
+        allocation.OfferResponse);
 
     private static SeatAllocationServiceResult<T> Success<T>(T value) where T : class => new(value, null, null);
 

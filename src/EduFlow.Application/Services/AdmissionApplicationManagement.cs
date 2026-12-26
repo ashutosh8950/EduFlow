@@ -1,3 +1,4 @@
+using EduFlow.Application.Allocation;
 using EduFlow.Application.Domain;
 
 namespace EduFlow.Application.Services;
@@ -41,7 +42,10 @@ public sealed record ReviewApplicationDto(
     DateTimeOffset? SubmittedUtc,
     AdmissionStatus Status,
     byte[] RowVersion,
-    IReadOnlyList<ApplicationHistoryDto> StatusHistory);
+    IReadOnlyList<ApplicationHistoryDto> StatusHistory,
+    ApplicantCategory? Category = null,
+    decimal? MeritScore = null,
+    bool CategoryVerified = false);
 
 public sealed record CreateApplicationInput(int CourseId, string? PersonalStatement, bool Submit);
 
@@ -360,7 +364,10 @@ public sealed class AdmissionApplicationService(IAdmissionApplicationRepository 
         application.Course?.Code ?? string.Empty, application.Course?.Name ?? string.Empty, application.PersonalStatement,
         application.CreatedUtc, application.SubmittedUtc, application.Status, application.RowVersion.ToArray(),
         application.StatusHistory.OrderBy(h => h.ChangedAtUtc)
-            .Select(h => new ApplicationHistoryDto(h.FromStatus, h.ToStatus, h.ChangedAtUtc, h.PublicMessage, h.InternalNote, h.ChangedByUserId)).ToArray());
+            .Select(h => new ApplicationHistoryDto(h.FromStatus, h.ToStatus, h.ChangedAtUtc, h.PublicMessage, h.InternalNote, h.ChangedByUserId)).ToArray(),
+        application.ApplicantCategory,
+        application.MeritScore,
+        application.CategoryVerified);
 
     private static string Reference(long id) => $"APP-{id:D8}";
 }

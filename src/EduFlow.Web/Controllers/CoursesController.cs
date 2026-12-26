@@ -82,6 +82,7 @@ public sealed class CoursesController(
             model.CourseId = id;
             model.CourseCode = course.Code;
             model.CourseName = course.Name;
+            model.IsConfigured = await seatAllocationRepository.GetSeatPlanAsync(id, cancellationToken) is not null;
             return View(model);
         }
 
@@ -104,6 +105,7 @@ public sealed class CoursesController(
             model.CourseId = id;
             model.CourseCode = course.Code;
             model.CourseName = course.Name;
+            model.IsConfigured = await seatAllocationRepository.GetSeatPlanAsync(id, cancellationToken) is not null;
             model.IsLocked = result.Error?.Contains("locked", StringComparison.OrdinalIgnoreCase) == true;
             return View(model);
         }

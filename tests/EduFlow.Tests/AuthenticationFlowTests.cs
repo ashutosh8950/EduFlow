@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using EduFlow.Application.Allocation;
 using EduFlow.Application.Domain;
 using EduFlow.Application.Services;
 using EduFlow.Infrastructure.Identity;
@@ -159,7 +160,14 @@ public sealed class AuthenticationFlowTests
         var controller = new StudentController(
             new CourseService(new CourseRepository(dbContext)),
             new AdmissionApplicationService(new AdmissionApplicationRepository(dbContext)),
-            new StudentProfileService(dbContext))
+            new StudentProfileService(dbContext),
+            new SeatAllocationService(
+                new SeatAllocationRepository(dbContext),
+                new AdmissionApplicationRepository(dbContext),
+                new SeatAllocationEngine(),
+                TimeProvider.System,
+                new SeatAllocationOptions()),
+            TimeProvider.System)
         {
             ControllerContext = new ControllerContext(new ActionContext(
                 httpContext,

@@ -57,8 +57,18 @@ public sealed class AllocationPageViewModel
     public string CourseCode { get; set; } = string.Empty;
     public string CourseName { get; set; } = string.Empty;
     public AllocationPreviewDto? Preview { get; set; }
+    public IReadOnlyDictionary<long, string> ApplicantNames { get; set; } = new Dictionary<long, string>();
     public string? Error { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
 }
 
 public sealed record AllocationCourseViewModel(int CourseId, string Code, string Name);
+
+public sealed record StudentAllocationPageViewModel(
+    long ApplicationId,
+    string Reference,
+    string CourseCode,
+    string CourseName,
+    StudentAllocationDto? Allocation,
+    string? Error,
+    bool CanRespond);

@@ -8,7 +8,7 @@
 }
 @if (Model.Status == EduFlow.Application.Domain.AdmissionStatus.Approved)
 {
-    <partial name="_MeritReviewForm" model="new EduFlow.Web.Models.MeritReviewViewModel { ApplicationId = Model.ApplicationId, RowVersion = Model.RowVersion }" />
+    <partial name="_MeritReviewForm" model="new EduFlow.Web.Models.MeritReviewViewModel { ApplicationId = Model.ApplicationId, RowVersion = Model.RowVersion, Category = Model.Category, MeritScore = Model.MeritScore }" />
 }
 else
 {

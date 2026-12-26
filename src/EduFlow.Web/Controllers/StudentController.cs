@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using EduFlow.Application.Allocation;
 using EduFlow.Application.Domain;
 using EduFlow.Application.Services;
 using EduFlow.Web.Models;
@@ -11,7 +12,9 @@ namespace EduFlow.Web.Controllers;
 public sealed class StudentController(
     ICourseService courseService,
     IAdmissionApplicationService admissionService,
-    IStudentProfileService profileService) : Controller
+    IStudentProfileService profileService,
+    ISeatAllocationService seatAllocationService,
+    TimeProvider timeProvider) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Courses(CancellationToken cancellationToken)
@@ -160,10 +163,73 @@ public sealed class StudentController(
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (userId is null) return Challenge();
         var application = await admissionService.GetStudentApplicationAsync(id, userId, cancellationToken);
-        return application is null ? NotFound() : View(new StudentApplicationDetailsViewModel(
+        if (application is null)
+        {
+            return NotFound();
+        }
+
+        var allocation = await seatAllocationService.GetStudentAllocationAsync(
+            CurrentActor(userId), id, cancellationToken);
+        return View(new StudentApplicationDetailsViewModel(
             application.ApplicationId, application.Reference, application.CourseCode, application.CourseName,
             application.PersonalStatement, application.CreatedUtc, application.SubmittedUtc, application.Status,
-            application.StatusHistory));
+            application.StatusHistory, allocation.Value));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> MyAllocation(long id, CancellationToken cancellationToken)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null)
+        {
+            return Challenge();
+        }
+
+        var application = await admissionService.GetStudentApplicationAsync(id, userId, cancellationToken);
+        if (application is null)
+        {
+            return NotFound();
+        }
+
+        var allocation = await seatAllocationService.GetStudentAllocationAsync(
+            CurrentActor(userId), id, cancellationToken);
+        return View(new StudentAllocationPageViewModel(
+            application.ApplicationId,
+            application.Reference,
+            application.CourseCode,
+            application.CourseName,
+            allocation.Value,
+            allocation.Error,
+            CanRespond(allocation.Value)));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> RespondToOffer(
+        long id,
+        OfferResponseAction action,
+        CancellationToken cancellationToken)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null)
+        {
+            return Challenge();
+        }
+
+        var result = await seatAllocationService.RespondToOfferAsync(
+            CurrentActor(userId), id, action, cancellationToken);
+        if (result.Succeeded)
+        {
+            TempData["SuccessMessage"] = action == OfferResponseAction.Accept
+                ? "Offer accepted."
+                : "Offer declined and the seat has been released.";
+        }
+        else
+        {
+            TempData["ErrorMessage"] = result.Error ?? "The offer response could not be applied.";
+        }
+
+        return RedirectToAction(nameof(MyAllocation), new { id });
     }
 
     [HttpGet]
@@ -228,4 +294,17 @@ public sealed class StudentController(
         ModelState.AddModelError(field, error);
         return View(model);
     }
+
+    private AllocationActor CurrentActor(string userId) => new(
+        userId,
+        new HashSet<string>(User.Claims
+            .Where(claim => claim.Type == ClaimTypes.Role)
+            .Select(claim => claim.Value), StringComparer.Ordinal));
+
+    private bool CanRespond(StudentAllocationDto? allocation) =>
+        allocation is not null &&
+        allocation.Outcome == AllocationOutcome.Allocated &&
+        allocation.OfferResponse == AllocationOfferResponse.Pending &&
+        allocation.OfferDeadlineUtc is { } deadline &&
+        deadline > timeProvider.GetUtcNow();
 }
