@@ -58,6 +58,8 @@ public sealed class AllocationPageViewModel
     public string CourseName { get; set; } = string.Empty;
     public AllocationPreviewDto? Preview { get; set; }
     public IReadOnlyDictionary<long, string> ApplicantNames { get; set; } = new Dictionary<long, string>();
+    public bool IsPublished { get; set; }
+    public DateTimeOffset? PublishedUtc { get; set; }
     public string? Error { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
 }

@@ -77,6 +77,23 @@ public sealed class CoursesController(
             return NotFound();
         }
 
+        if (await seatAllocationRepository.HasPublishedAllocationAsync(id, cancellationToken))
+        {
+            var storedPlan = await seatAllocationService.GetSeatPlanAsync(CurrentActor(), id, cancellationToken);
+            var lockedModel = storedPlan.Succeeded && storedPlan.Value is not null
+                ? ToSeatPlanViewModel(course, storedPlan.Value, isLocked: true)
+                : new CourseSeatPlanViewModel
+                {
+                    CourseId = id,
+                    CourseCode = course.Code,
+                    CourseName = course.Name,
+                    IsLocked = true
+                };
+            ModelState.AddModelError(string.Empty,
+                "This seat plan is locked because an allocation has already been published.");
+            return View(lockedModel);
+        }
+
         if (!ModelState.IsValid)
         {
             model.CourseId = id;
@@ -101,6 +118,14 @@ public sealed class CoursesController(
             cancellationToken);
         if (!result.Succeeded || result.Value is null)
         {
+            if (result.Error?.Contains("locked", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                var storedPlan = await seatAllocationService.GetSeatPlanAsync(CurrentActor(), id, cancellationToken);
+                if (storedPlan.Succeeded && storedPlan.Value is not null)
+                {
+                    model = ToSeatPlanViewModel(course, storedPlan.Value, isLocked: true);
+                }
+            }
             ModelState.AddModelError(string.Empty, result.Error ?? "The seat plan could not be saved.");
             model.CourseId = id;
             model.CourseCode = course.Code;

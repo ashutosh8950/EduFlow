@@ -256,6 +256,8 @@ public sealed class AdmissionsController(
         }
 
         var preview = await seatAllocationService.PreviewAsync(CurrentActor(), courseId, cancellationToken);
+        var runHistory = await seatAllocationService.GetAllocationRunsAsync(CurrentActor(), courseId, 1, cancellationToken);
+        var publishedRun = runHistory.Succeeded ? runHistory.Value?.FirstOrDefault() : null;
         var model = new AllocationPageViewModel
         {
             CourseId = courseId,
@@ -263,6 +265,8 @@ public sealed class AdmissionsController(
             CourseName = course.Name,
             Preview = preview.Value,
             ApplicantNames = await GetApplicantNamesAsync(preview.Value, cancellationToken),
+            IsPublished = publishedRun is not null,
+            PublishedUtc = publishedRun?.CompletedUtc,
             Error = ModelState.IsValid
                 ? preview.Error
                 : string.Join(" ", ModelState.Values

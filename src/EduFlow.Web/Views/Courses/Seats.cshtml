@@ -21,33 +21,36 @@
 <div asp-validation-summary="ModelOnly" class="text-danger mb-3" role="alert"></div>
 <form asp-action="Seats" asp-route-id="@Model.CourseId" method="post" data-seat-plan>
     @Html.AntiForgeryToken()
-    <input asp-for="RowVersion" type="hidden" />
+    @if (!Model.IsLocked)
+    {
+        <input asp-for="RowVersion" type="hidden" />
+    }
     <div class="card">
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-12 col-md-4">
                     <label asp-for="TotalSeats" class="form-label"></label>
-                    <input asp-for="TotalSeats" class="form-control" type="number" min="0" data-seat-total />
+                    <input asp-for="TotalSeats" class="form-control" type="number" min="0" data-seat-total disabled="@Model.IsLocked" />
                     <span asp-validation-for="TotalSeats" class="text-danger"></span>
                 </div>
                 <div class="col-12 col-md-4">
                     <label asp-for="OBCSeats" class="form-label"></label>
-                    <input asp-for="OBCSeats" class="form-control" type="number" min="0" data-seat-reserved />
+                    <input asp-for="OBCSeats" class="form-control" type="number" min="0" data-seat-reserved disabled="@Model.IsLocked" />
                     <span asp-validation-for="OBCSeats" class="text-danger"></span>
                 </div>
                 <div class="col-12 col-md-4">
                     <label asp-for="SCSeats" class="form-label"></label>
-                    <input asp-for="SCSeats" class="form-control" type="number" min="0" data-seat-reserved />
+                    <input asp-for="SCSeats" class="form-control" type="number" min="0" data-seat-reserved disabled="@Model.IsLocked" />
                     <span asp-validation-for="SCSeats" class="text-danger"></span>
                 </div>
                 <div class="col-12 col-md-4">
                     <label asp-for="STSeats" class="form-label"></label>
-                    <input asp-for="STSeats" class="form-control" type="number" min="0" data-seat-reserved />
+                    <input asp-for="STSeats" class="form-control" type="number" min="0" data-seat-reserved disabled="@Model.IsLocked" />
                     <span asp-validation-for="STSeats" class="text-danger"></span>
                 </div>
                 <div class="col-12 col-md-4">
                     <label asp-for="EWSSeats" class="form-label"></label>
-                    <input asp-for="EWSSeats" class="form-control" type="number" min="0" data-seat-reserved />
+                    <input asp-for="EWSSeats" class="form-control" type="number" min="0" data-seat-reserved disabled="@Model.IsLocked" />
                     <span asp-validation-for="EWSSeats" class="text-danger"></span>
                 </div>
             </div>
@@ -55,7 +58,10 @@
             <p class="form-text">Total seats must equal the General/Open remainder plus all reserved quotas.</p>
         </div>
         <div class="card-footer d-flex gap-2">
-            <button class="btn btn-primary" type="submit" disabled="@Model.IsLocked">Save seat plan</button>
+            @if (!Model.IsLocked)
+            {
+                <button class="btn btn-primary" type="submit">Save seat plan</button>
+            }
             <a asp-action="Details" asp-route-id="@Model.CourseId" class="btn btn-outline-secondary">Back to course</a>
         </div>
     </div>

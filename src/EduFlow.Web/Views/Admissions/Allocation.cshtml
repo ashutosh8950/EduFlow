@@ -16,6 +16,13 @@
 </div>
 
 <div asp-validation-summary="All" class="text-danger mb-3" role="alert"></div>
+@if (Model.IsPublished)
+{
+    <div class="alert alert-success" role="status">
+        <span class="badge bg-success">Published</span>
+        Published @Model.PublishedUtc?.ToLocalTime().ToString("g")
+    </div>
+}
 @if (!string.IsNullOrWhiteSpace(Model.Error))
 {
     <div class="alert alert-danger" role="alert">@Model.Error</div>
@@ -88,11 +95,14 @@
     </div>
 
     <div class="d-flex flex-wrap gap-2">
-        <form asp-action="PublishAllocation" asp-route-id="@Model.CourseId" method="post">
-            @Html.AntiForgeryToken()
-            <input type="hidden" name="idempotencyKey" value="@Model.IdempotencyKey" />
-            <button class="btn btn-primary" type="submit">Publish allocation</button>
-        </form>
+        @if (!Model.IsPublished)
+        {
+            <form asp-action="PublishAllocation" asp-route-id="@Model.CourseId" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="idempotencyKey" value="@Model.IdempotencyKey" />
+                <button class="btn btn-primary" type="submit">Publish allocation</button>
+            </form>
+        }
         <form asp-action="ExpireOffers" asp-route-id="@Model.CourseId" method="post">
             @Html.AntiForgeryToken()
             <button class="btn btn-outline-secondary" type="submit">Process expired offers</button>
