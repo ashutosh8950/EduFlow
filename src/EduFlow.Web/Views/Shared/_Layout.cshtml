@@ -1,12 +1,15 @@
 ﻿<!DOCTYPE html>
+@{
+    var currentController = ViewContext.RouteData.Values["controller"]?.ToString();
+    var currentAction = ViewContext.RouteData.Values["action"]?.ToString();
+    string NavState(string controller, string action) =>
+        currentController == controller && currentAction == action ? "is-active" : string.Empty;
+}
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - EduFlow.Web</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/EduFlow.Web.styles.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
@@ -23,29 +26,29 @@
                 <div id="navbarSupportedContent" class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
                         <li class="nav-item">
-                            <a class="nav-link" asp-area="" asp-controller="Home" asp-action="Index">Home</a>
+                            <a class="nav-link @(NavState("Home", "Index"))" asp-area="" asp-controller="Home" asp-action="Index">Home</a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link" asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
+                            <a class="nav-link @(NavState("Home", "Privacy"))" asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
                         </li>
                         @if (User.IsInRole("Administrator"))
                         {
-                            <li class="nav-item"><a class="nav-link" asp-controller="Administration" asp-action="Index">Dashboard</a></li>
-                            <li class="nav-item"><a class="nav-link" asp-controller="Courses" asp-action="Index">Course management</a></li>
-                            <li class="nav-item"><a class="nav-link" asp-controller="Admissions" asp-action="AllocationCourses">Allocation</a></li>
+                            <li class="nav-item"><a class="nav-link @(NavState("Administration", "Index"))" asp-controller="Administration" asp-action="Index">Dashboard</a></li>
+                            <li class="nav-item"><a class="nav-link @(NavState("Courses", "Index"))" asp-controller="Courses" asp-action="Index">Course management</a></li>
+                            <li class="nav-item"><a class="nav-link @(NavState("Admissions", "AllocationCourses"))" asp-controller="Admissions" asp-action="AllocationCourses">Allocation</a></li>
                         }
                         @if (User.IsInRole("Student"))
                         {
-                            <li class="nav-item"><a class="nav-link" asp-controller="Student" asp-action="Courses">Course catalog</a></li>
-                            <li class="nav-item"><a class="nav-link" asp-controller="Student" asp-action="MyApplications">My applications</a></li>
+                            <li class="nav-item"><a class="nav-link @(NavState("Student", "Courses"))" asp-controller="Student" asp-action="Courses">Course catalog</a></li>
+                            <li class="nav-item"><a class="nav-link @(NavState("Student", "MyApplications"))" asp-controller="Student" asp-action="MyApplications">My applications</a></li>
                         }
                         @if (User.IsInRole("AdmissionsOfficer") || User.IsInRole("Administrator"))
                         {
-                            <li class="nav-item"><a class="nav-link" asp-controller="Admissions" asp-action="Index">Applications</a></li>
-                            <li class="nav-item"><a class="nav-link" asp-controller="Admissions" asp-action="Analytics">Analytics</a></li>
+                            <li class="nav-item"><a class="nav-link @(NavState("Admissions", "Index"))" asp-controller="Admissions" asp-action="Index">Applications</a></li>
+                            <li class="nav-item"><a class="nav-link @(NavState("Admissions", "Analytics"))" asp-controller="Admissions" asp-action="Analytics">Analytics</a></li>
                             @if (User.IsInRole("AdmissionsOfficer"))
                             {
-                                <li class="nav-item"><a class="nav-link" asp-controller="Admissions" asp-action="AllocationCourses">Allocation</a></li>
+                                <li class="nav-item"><a class="nav-link @(NavState("Admissions", "AllocationCourses"))" asp-controller="Admissions" asp-action="AllocationCourses">Allocation</a></li>
                             }
                         }
                     </ul>
@@ -54,7 +57,7 @@
                         {
                             @if (User.IsInRole("Student"))
                             {
-                                <li class="nav-item"><a class="nav-link" asp-controller="Student" asp-action="Profile">My profile</a></li>
+                                <li class="nav-item"><a class="nav-link @(NavState("Student", "Profile"))" asp-controller="Student" asp-action="Profile">My profile</a></li>
                             }
                             <li class="nav-item">
                                 <form asp-controller="Account" asp-action="Logout" method="post">
