@@ -40,6 +40,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ICourseRepository, CourseRepository>();
         services.AddScoped<ICourseService, CourseService>();
         services.AddScoped<IAdmissionApplicationRepository, AdmissionApplicationRepository>();
+        services.AddScoped<IAdmissionsAnalyticsRepository, AdmissionsAnalyticsRepository>();
         services.AddScoped<IAdmissionApplicationService, AdmissionApplicationService>();
         services.AddScoped<ISeatAllocationRepository, SeatAllocationRepository>();
         services.AddOptions<SeatAllocationOptions>()
@@ -92,6 +93,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<SeatAllocationEngine>();
         services.AddScoped<ISeatAllocationService, SeatAllocationService>();
+        services.AddScoped<IAdmissionsAnalyticsService, AdmissionsAnalyticsService>();
         services.AddScoped<IStudentProfileService, StudentProfileService>();
         services.AddHostedService<OfferExpiryBackgroundService>();
 

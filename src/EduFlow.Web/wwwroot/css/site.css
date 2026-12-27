@@ -129,6 +129,32 @@ p, label, .form-text { color: var(--ef-muted); }
 .dashboard-table-card { overflow: hidden; }
 .dashboard-table-wrap { border: 0; border-radius: 0; box-shadow: none; }
 .empty-state { padding: 1.25rem 0; }
+.analytics-row { margin-bottom: 1rem; }
+.analytics-row:last-child { margin-bottom: 0; }
+.analytics-bar { min-width: 72px; height: .55rem; margin-top: .35rem; overflow: hidden; border-radius: 999px; background: rgba(161, 161, 170, .14); }
+.analytics-bar-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--ef-violet), var(--ef-primary)); }
+.analytics-bar-w-0 { width: 0%; }
+.analytics-bar-w-5 { width: 5%; }
+.analytics-bar-w-10 { width: 10%; }
+.analytics-bar-w-15 { width: 15%; }
+.analytics-bar-w-20 { width: 20%; }
+.analytics-bar-w-25 { width: 25%; }
+.analytics-bar-w-30 { width: 30%; }
+.analytics-bar-w-35 { width: 35%; }
+.analytics-bar-w-40 { width: 40%; }
+.analytics-bar-w-45 { width: 45%; }
+.analytics-bar-w-50 { width: 50%; }
+.analytics-bar-w-55 { width: 55%; }
+.analytics-bar-w-60 { width: 60%; }
+.analytics-bar-w-65 { width: 65%; }
+.analytics-bar-w-70 { width: 70%; }
+.analytics-bar-w-75 { width: 75%; }
+.analytics-bar-w-80 { width: 80%; }
+.analytics-bar-w-85 { width: 85%; }
+.analytics-bar-w-90 { width: 90%; }
+.analytics-bar-w-95 { width: 95%; }
+.analytics-bar-w-100 { width: 100%; }
+.analytics-table-wrap { border: 0; border-radius: 0; box-shadow: none; }
 .profile-card { max-width: 860px; }
 .profile-card dt { color: var(--ef-muted); font-family: var(--ef-mono); font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; }
 .profile-card dd { color: var(--ef-text); }

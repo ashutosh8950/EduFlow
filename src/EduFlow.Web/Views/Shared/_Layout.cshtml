@@ -42,6 +42,7 @@
                         @if (User.IsInRole("AdmissionsOfficer") || User.IsInRole("Administrator"))
                         {
                             <li class="nav-item"><a class="nav-link" asp-controller="Admissions" asp-action="Index">Applications</a></li>
+                            <li class="nav-item"><a class="nav-link" asp-controller="Admissions" asp-action="Analytics">Analytics</a></li>
                             @if (User.IsInRole("AdmissionsOfficer"))
                             {
                                 <li class="nav-item"><a class="nav-link" asp-controller="Admissions" asp-action="AllocationCourses">Allocation</a></li>

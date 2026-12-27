@@ -15,7 +15,8 @@ public sealed class AdmissionsController(
     ISeatAllocationService seatAllocationService,
     ICourseService courseService,
     UserManager<ApplicationUser> userManager,
-    SeatAllocationOptions allocationOptions) : Controller
+    SeatAllocationOptions allocationOptions,
+    IAdmissionsAnalyticsService analyticsService) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(
@@ -156,6 +157,12 @@ public sealed class AdmissionsController(
         var courses = await admissionService.GetApplicationCourseOptionsAsync(cancellationToken);
         return View(courses.Select(course => new AllocationCourseViewModel(
             course.CourseId, course.Code, course.Name)).ToArray());
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Analytics(CancellationToken cancellationToken)
+    {
+        return View(await analyticsService.GetAsync(cancellationToken));
     }
 
     [HttpGet]

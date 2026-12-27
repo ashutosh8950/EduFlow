@@ -11,7 +11,7 @@ using EduFlow.Infrastructure.Persistence;
 
 namespace EduFlow.Tests;
 
-public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Program>
+public class SecurityWebApplicationFactory : WebApplicationFactory<Program>
 {
     private const string TestConnectionString =
         "Server=never-connect.invalid;Database=EduFlow_TEST_ONLY;Encrypt=True;TrustServerCertificate=False";

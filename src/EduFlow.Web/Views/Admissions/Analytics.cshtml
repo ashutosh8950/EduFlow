@@ -1,0 +1,126 @@
+@using EduFlow.Application.Allocation
+@using EduFlow.Application.Domain
+@model EduFlow.Application.Services.AdmissionsAnalyticsDto
+@functions {
+    private string BarClass(int value, int maximum)
+    {
+        if (maximum <= 0 || value <= 0)
+        {
+            return "analytics-bar-w-0";
+        }
+
+        var percentage = Math.Clamp((int)Math.Round(value * 100d / maximum), 0, 100);
+        var bucket = Math.Min(100, (int)Math.Ceiling(percentage / 5d) * 5);
+        return $"analytics-bar-w-{bucket}";
+    }
+}
+@{
+    ViewData["Title"] = "Admissions analytics";
+    var maxFunnelCount = Model.ApplicationFunnel.Count == 0 ? 0 : Model.ApplicationFunnel.Max(item => item.Count);
+}
+
+<div class="page-heading d-flex flex-wrap justify-content-between align-items-end gap-3">
+    <div>
+        <p class="eyebrow mb-2">Admissions workspace</p>
+        <h1 class="mb-2">Admissions analytics</h1>
+        <p class="mb-0">Read-only application, seat and offer metrics across the institution.</p>
+    </div>
+    <a class="btn btn-outline-secondary" asp-action="Index">Back to applications</a>
+</div>
+
+<section aria-labelledby="analytics-summary" class="mb-4">
+    <h2 id="analytics-summary" class="visually-hidden">Analytics summary</h2>
+    <div class="row g-3">
+        <div class="col-6 col-xl-3"><div class="card dashboard-stat-card h-100"><div class="card-body"><p class="stat-label">Applications</p><p class="stat-value">@Model.Totals.TotalApplications</p><p class="stat-caption">All statuses</p></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-approved h-100"><div class="card-body"><p class="stat-label">Allocated</p><p class="stat-value">@Model.Totals.Allocated</p><p class="stat-caption">Current seat allocations</p></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-submitted h-100"><div class="card-body"><p class="stat-label">Pending offers</p><p class="stat-value">@Model.Totals.PendingOffers</p><p class="stat-caption">Awaiting student response</p></div></div></div>
+        <div class="col-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-courses h-100"><div class="card-body"><p class="stat-label">Vacant seats</p><p class="stat-value">@Model.Totals.VacantSeats</p><p class="stat-caption">Published course capacity</p></div></div></div>
+    </div>
+</section>
+
+<section class="row g-4 mb-4">
+    <div class="col-12 col-lg-5">
+        <div class="card h-100">
+            <div class="card-header p-4"><p class="eyebrow mb-2">Funnel</p><h2 class="h4 mb-0">Application status</h2></div>
+            <div class="card-body p-4">
+                @if (Model.ApplicationFunnel.All(item => item.Count == 0))
+                {
+                    <div class="empty-state"><h3 class="h5">No application data yet.</h3><p class="mb-0">Status counts will appear after applications are saved.</p></div>
+                }
+                else
+                {
+                    foreach (var item in Model.ApplicationFunnel)
+                    {
+                        <div class="analytics-row">
+                            <div class="d-flex justify-content-between"><span>@item.Status</span><strong>@item.Count</strong></div>
+                            <div class="analytics-bar" role="img" aria-label="@item.Status: @item.Count applications"><div class="analytics-bar-fill @BarClass(item.Count, maxFunnelCount)"></div></div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-lg-7">
+        <div class="card h-100">
+            <div class="card-header p-4"><p class="eyebrow mb-2">Category mix</p><h2 class="h4 mb-0">Published course capacity</h2></div>
+            <div class="card-body p-0">
+                @if (Model.Categories.All(item => item.Seats == 0 && item.Allocated == 0))
+                {
+                    <div class="p-4 empty-state"><h3 class="h5">No published allocation data yet.</h3><p class="mb-0">Category capacity will appear after a course is published.</p></div>
+                }
+                else
+                {
+                    <div class="table-responsive analytics-table-wrap">
+                        <table class="table align-middle">
+                            <thead><tr><th>Category</th><th>Seats</th><th>Allocated</th><th>Accepted</th><th>Fill</th></tr></thead>
+                            <tbody>
+                            @foreach (var item in Model.Categories)
+                            {
+                                <tr><td>@item.Category</td><td>@item.Seats</td><td>@item.Allocated</td><td>@item.Accepted</td><td><div class="analytics-bar" role="img" aria-label="@item.Category: @item.Allocated of @item.Seats allocated"><div class="analytics-bar-fill @BarClass(item.Allocated, item.Seats)"></div></div></td></tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="card dashboard-table-card">
+    <div class="card-header p-4"><p class="eyebrow mb-2">Course performance</p><h2 class="h4 mb-0">Seats and offer outcomes</h2></div>
+    @if (Model.Courses.Count == 0)
+    {
+        <div class="card-body p-4 empty-state"><h3 class="h5">No courses yet.</h3><p class="mb-0">Course analytics will appear after courses are created.</p></div>
+    }
+    else
+    {
+        <div class="table-responsive dashboard-table-wrap">
+            <table class="table align-middle">
+                <thead><tr><th>Course</th><th>Seats</th><th>Allocated</th><th>Accepted</th><th>Pending</th><th>Declined</th><th>Expired/released</th><th>Waitlisted</th><th>Vacant</th><th>Fill</th><th>State</th></tr></thead>
+                <tbody>
+                @foreach (var course in Model.Courses)
+                {
+                    var filled = course.Accepted + course.PendingOffers;
+                    <tr>
+                        <td><strong>@course.CourseCode</strong><br /><small class="text-muted">@course.CourseName</small></td>
+                        <td>@course.TotalSeats</td><td>@course.Allocated</td><td>@course.Accepted</td><td>@course.PendingOffers</td><td>@course.Declined</td><td>@course.ExpiredOrReleased</td><td>@course.Waitlisted</td><td>@course.VacantSeats</td>
+                        <td><div class="analytics-bar" role="img" aria-label="@course.CourseCode: @filled of @course.TotalSeats seats filled"><div class="analytics-bar-fill @BarClass(filled, course.TotalSeats)"></div></div></td>
+                        <td>
+                            @if (course.Published)
+                            {
+                                <span class="badge bg-success">Published</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">Not published</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+                <tfoot><tr><th>Totals</th><th>@Model.Totals.TotalSeats</th><th>@Model.Totals.Allocated</th><th>@Model.Totals.Accepted</th><th>@Model.Totals.PendingOffers</th><th>@Model.Totals.Declined</th><th>@Model.Totals.ExpiredOrReleased</th><th>@Model.Totals.Waitlisted</th><th>@Model.Totals.VacantSeats</th><th></th><th></th></tr></tfoot>
+            </table>
+        </div>
+    }
+</section>

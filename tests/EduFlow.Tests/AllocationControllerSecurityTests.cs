@@ -25,11 +25,14 @@ public sealed class AllocationControllerSecurityTests(SecurityWebApplicationFact
 
         var seats = await client.GetAsync("/Courses/Seats/1");
         var allocation = await client.GetAsync("/Admissions/Allocation/1");
+        var analytics = await client.GetAsync("/Admissions/Analytics");
 
         Assert.Equal(HttpStatusCode.Redirect, seats.StatusCode);
         Assert.Equal(HttpStatusCode.Redirect, allocation.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, analytics.StatusCode);
         Assert.Contains("/Account/Login", seats.Headers.Location?.ToString());
         Assert.Contains("/Account/Login", allocation.Headers.Location?.ToString());
+        Assert.Contains("/Account/Login", analytics.Headers.Location?.ToString());
     }
 
     [Fact]
