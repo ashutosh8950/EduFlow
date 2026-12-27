@@ -3,8 +3,13 @@
     ViewData["Title"] = "Sign in";
 }
 
-<div class="row justify-content-center">
-    <div class="col-md-7 col-lg-5">
+<div class="auth-shell">
+    <aside class="auth-pitch" aria-label="About EduFlow">
+        <p class="eyebrow mb-3">Welcome back</p>
+        <h2>Keep every next step in view.</h2>
+        <p>EduFlow brings course discovery, application progress and admissions decisions into one calm workspace.</p>
+    </aside>
+    <div class="auth-card card-glass card-gradient-border">
         <h1 class="h2 mb-4">Sign in</h1>
         @if (TempData["StatusMessage"] is string statusMessage)
         {

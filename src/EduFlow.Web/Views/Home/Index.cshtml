@@ -2,7 +2,7 @@
     ViewData["Title"] = "Home Page";
 }
 
-<div class="app-hero text-center">
+<div class="app-hero home-hero text-center">
     <p class="eyebrow mb-3">Student admissions, in one flow</p>
     <h1 class="display-4 mb-3">Move applications<br /><span class="text-primary">forward with clarity.</span></h1>
     <p class="lead mx-auto mb-4 home-hero-copy">EduFlow brings course discovery, student applications and admissions review into one focused workspace.</p>
@@ -24,9 +24,48 @@
     </div>
 </div>
 
-<div class="row g-4 pb-4">
+<section class="pipeline-strip card-glass" aria-labelledby="pipeline-heading">
+    <div class="pipeline-heading">
+        <p class="eyebrow mb-2">The EduFlow path</p>
+        <h2 id="pipeline-heading" class="h4 mb-0">A clearer admissions pipeline</h2>
+    </div>
+    <div class="pipeline-nodes">
+        <div class="pipeline-node">
+            <span class="pipeline-node-number">01</span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5M8.5 11h5M11 8.5v5" /></svg></span>
+            <h3>Discover</h3>
+            <p>Explore courses that fit your goals.</p>
+        </div>
+        <div class="pipeline-node">
+            <span class="pipeline-node-number">02</span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 4.5h14v15H5zM8 8h8M8 12h8M8 16h5" /></svg></span>
+            <h3>Apply</h3>
+            <p>Build and submit your application.</p>
+        </div>
+        <div class="pipeline-node">
+            <span class="pipeline-node-number">03</span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 6.5h16M6.5 4v5M17.5 4v5M5 10h14v9H5zM8 14h3M8 17h6" /></svg></span>
+            <h3>Review</h3>
+            <p>Admissions teams assess each submission.</p>
+        </div>
+        <div class="pipeline-node">
+            <span class="pipeline-node-number">04</span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 6h16v12H4zM8 10h8M8 14h5" /></svg></span>
+            <h3>Allocate</h3>
+            <p>Merit and reservation rules guide results.</p>
+        </div>
+        <div class="pipeline-node">
+            <span class="pipeline-node-number">05</span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 7h16v10H4zM7 10h5M7 14h3M16 10v4" /></svg></span>
+            <h3>Offer</h3>
+            <p>Receive a clear next step when ready.</p>
+        </div>
+    </div>
+</section>
+
+<div class="row g-4 pb-4 home-feature-grid">
     <div class="col-md-4">
-        <div class="card h-100">
+        <div class="card card-glass card-gradient-border h-100">
             <div class="card-body p-4">
                 <p class="eyebrow mb-3">01 / Discover</p>
                 <h2 class="h4">Find the right course</h2>
@@ -35,7 +74,7 @@
         </div>
     </div>
     <div class="col-md-4">
-        <div class="card h-100">
+        <div class="card card-glass card-gradient-border h-100">
             <div class="card-body p-4">
                 <p class="eyebrow mb-3">02 / Apply</p>
                 <h2 class="h4">Build at your pace</h2>
@@ -44,7 +83,7 @@
         </div>
     </div>
     <div class="col-md-4">
-        <div class="card h-100">
+        <div class="card card-glass card-gradient-border h-100">
             <div class="card-body p-4">
                 <p class="eyebrow mb-3">03 / Review</p>
                 <h2 class="h4">Keep decisions visible</h2>
@@ -52,4 +91,10 @@
             </div>
         </div>
     </div>
+</div>
+
+<div class="trust-row" aria-label="EduFlow principles">
+    <div class="trust-item"><span class="trust-mark" aria-hidden="true">✦</span><span><strong>Merit-based allocation</strong><small>Decisions follow clear criteria.</small></span></div>
+    <div class="trust-item"><span class="trust-mark" aria-hidden="true">◈</span><span><strong>Reservation aware</strong><small>Category rules stay visible.</small></span></div>
+    <div class="trust-item"><span class="trust-mark" aria-hidden="true">↗</span><span><strong>Transparent status</strong><small>Progress stays easy to follow.</small></span></div>
 </div>

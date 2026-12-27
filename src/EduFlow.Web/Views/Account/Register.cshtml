@@ -3,8 +3,13 @@
     ViewData["Title"] = "Create account";
 }
 
-<div class="row justify-content-center">
-    <div class="col-md-8 col-lg-6">
+<div class="auth-shell">
+    <aside class="auth-pitch" aria-label="About EduFlow">
+        <p class="eyebrow mb-3">Start your journey</p>
+        <h2>One thoughtful application at a time.</h2>
+        <p>Create your student account and keep your application moving with a clear, focused flow.</p>
+    </aside>
+    <div class="auth-card auth-card-wide card-glass card-gradient-border">
         <h1 class="h2 mb-4">Create your student account</h1>
         <form asp-action="Register" method="post">
             @Html.AntiForgeryToken()
