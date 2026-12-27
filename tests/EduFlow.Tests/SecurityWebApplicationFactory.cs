@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using EduFlow.Application.Services;
 using EduFlow.Infrastructure.Persistence;
 
 namespace EduFlow.Tests;
@@ -45,6 +46,30 @@ public sealed class SecurityWebApplicationFactory : WebApplicationFactory<Progra
             services.RemoveAll<ApplicationDbContext>();
             services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseInMemoryDatabase(databaseName));
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<CapturingEmailSender>();
+            services.AddSingleton<IEmailSender>(serviceProvider =>
+                serviceProvider.GetRequiredService<CapturingEmailSender>());
         });
+    }
+}
+
+public sealed class CapturingEmailSender : IEmailSender
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<EmailMessage> messages = new();
+
+    public IReadOnlyList<EmailMessage> Messages => messages.ToArray();
+
+    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+    {
+        messages.Enqueue(message);
+        return Task.CompletedTask;
+    }
+
+    public void Clear()
+    {
+        while (messages.TryDequeue(out _))
+        {
+        }
     }
 }

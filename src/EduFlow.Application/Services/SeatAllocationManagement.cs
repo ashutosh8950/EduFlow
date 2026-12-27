@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using EduFlow.Application.Allocation;
 using EduFlow.Application.Domain;
+using Microsoft.Extensions.Logging;
 
 namespace EduFlow.Application.Services;
 
@@ -109,7 +110,8 @@ public enum OfferActionPersistenceStatus
 public sealed record OfferActionPersistenceResult(
     OfferActionPersistenceStatus Status,
     ApplicationAllocation? Allocation,
-    string? Error)
+    string? Error,
+    IReadOnlyList<AllocationNotificationData>? Notifications = null)
 {
     public bool Succeeded => Status is OfferActionPersistenceStatus.Applied or OfferActionPersistenceStatus.Idempotent;
 }
@@ -118,7 +120,8 @@ public sealed record OfferExpiryPersistenceResult(
     bool Succeeded,
     int ExpiredCount,
     int PromotedCount,
-    string? Error);
+    string? Error,
+    IReadOnlyList<AllocationNotificationData>? Notifications = null);
 
 public enum AllocationPublishPersistenceStatus
 {
@@ -131,7 +134,8 @@ public enum AllocationPublishPersistenceStatus
 public sealed record AllocationPublishPersistenceResult(
     AllocationPublishPersistenceStatus Status,
     AllocationRun? Run,
-    string? Error)
+    string? Error,
+    IReadOnlyList<AllocationNotificationData>? Notifications = null)
 {
     public bool Succeeded => Status is AllocationPublishPersistenceStatus.Published or AllocationPublishPersistenceStatus.Replayed;
 }
@@ -209,7 +213,9 @@ public sealed class SeatAllocationService(
     IAdmissionApplicationRepository admissionRepository,
     SeatAllocationEngine engine,
     TimeProvider timeProvider,
-    SeatAllocationOptions allocationOptions) : ISeatAllocationService
+    SeatAllocationOptions allocationOptions,
+    IAllocationNotifier? allocationNotifier = null,
+    ILogger<SeatAllocationService>? logger = null) : ISeatAllocationService
 {
     public async Task<SeatAllocationServiceResult<CourseSeatPlanDto>> GetSeatPlanAsync(
         AllocationActor actor,
@@ -499,6 +505,7 @@ public sealed class SeatAllocationService(
                 conflict: persistence.Status == AllocationPublishPersistenceStatus.Conflict);
         }
 
+        await NotifyAsync(persistence.Notifications, cancellationToken);
         var run = persistence.Run!;
         return Success(new AllocationPublishDto(
             run.RunId,
@@ -596,6 +603,7 @@ public sealed class SeatAllocationService(
             return Failure<StudentAllocationDto>("Offer response succeeded without a current allocation result.");
         }
 
+        await NotifyAsync(result.Notifications, cancellationToken);
         return Success(ToStudentAllocationDto(result.Allocation));
     }
 
@@ -617,9 +625,13 @@ public sealed class SeatAllocationService(
             (seatPlan, candidates) => engine.Allocate(new SeatAllocationInput(seatPlan, candidates.ToImmutableArray())),
             (current, released) => engine.Promote(current, released),
             cancellationToken);
-        return result.Succeeded
-            ? Success(new OfferExpiryDto(result.ExpiredCount, result.PromotedCount))
-            : Failure<OfferExpiryDto>(result.Error ?? "Offer expiry could not be processed.");
+        if (!result.Succeeded)
+        {
+            return Failure<OfferExpiryDto>(result.Error ?? "Offer expiry could not be processed.");
+        }
+
+        await NotifyAsync(result.Notifications, cancellationToken);
+        return Success(new OfferExpiryDto(result.ExpiredCount, result.PromotedCount));
     }
 
     private static IReadOnlyList<AllocationPreviewExclusionReason> GetExclusionReasons(AdmissionApplication application)
@@ -689,6 +701,39 @@ public sealed class SeatAllocationService(
         allocation.UpdatedUtc,
         allocation.OfferDeadlineUtc,
         allocation.OfferResponse);
+
+    private async Task NotifyAsync(
+        IReadOnlyList<AllocationNotificationData>? notifications,
+        CancellationToken cancellationToken)
+    {
+        if (allocationNotifier is null || notifications is null)
+        {
+            return;
+        }
+
+        foreach (var notification in notifications)
+        {
+            try
+            {
+                switch (notification.Kind)
+                {
+                    case AllocationNotificationKind.OfferCreated:
+                        await allocationNotifier.OfferCreatedAsync(notification, cancellationToken);
+                        break;
+                    case AllocationNotificationKind.OfferPromoted:
+                        await allocationNotifier.OfferPromotedAsync(notification, cancellationToken);
+                        break;
+                    case AllocationNotificationKind.OfferExpired:
+                        await allocationNotifier.OfferExpiredAsync(notification, cancellationToken);
+                        break;
+                }
+            }
+            catch (Exception exception)
+            {
+                logger?.LogWarning(exception, "Allocation email notification failed for {ApplicationNumber}.", notification.ApplicationNumber);
+            }
+        }
+    }
 
     private static SeatAllocationServiceResult<T> Success<T>(T value) where T : class => new(value, null, null);
 

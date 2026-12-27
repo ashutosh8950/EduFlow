@@ -383,6 +383,64 @@ public sealed class SeatAllocationServiceTests
     }
 
     [Fact]
+    public async Task PublishNotifiesAllocatedApplicantsAndNotificationFailureDoesNotFailPublish()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(2, 2, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var secondUserId = AddUser(context, "notified-second");
+        AddApplication(context, fixture.UserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 90m);
+        AddApplication(context, secondUserId, fixture.Course.CourseId, AdmissionStatus.Approved,
+            ApplicantCategory.General, verified: true, score: 80m);
+        await context.SaveChangesAsync();
+        var notifier = new CapturingAllocationNotifier { ThrowOnSend = true };
+
+        var result = await CreateService(context, notifier: notifier).PublishAsync(
+            Officer, fixture.Course.CourseId, "notification-publish", CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, notifier.Created.Count);
+    }
+
+    [Fact]
+    public async Task DeclineAndExpiryNotifyPromotionAndExpiry()
+    {
+        var declineFixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var declineContext = declineFixture.Context;
+        var waitlistedUserId = AddUser(declineContext, "notified-waitlisted");
+        var allocated = AddApplication(declineContext, declineFixture.UserId, declineFixture.Course.CourseId,
+            AdmissionStatus.Approved, ApplicantCategory.General, verified: true, score: 90m);
+        AddApplication(declineContext, waitlistedUserId, declineFixture.Course.CourseId,
+            AdmissionStatus.Approved, ApplicantCategory.General, verified: true, score: 80m);
+        await declineContext.SaveChangesAsync();
+        var notifier = new CapturingAllocationNotifier();
+        var service = CreateService(declineContext, notifier: notifier);
+        Assert.True((await service.PublishAsync(Officer, declineFixture.Course.CourseId, "notification-decline", CancellationToken.None)).Succeeded);
+
+        var declineResult = await service.RespondToOfferAsync(
+            new AllocationActor(declineFixture.UserId, new HashSet<string>([RoleNames.Student], StringComparer.Ordinal)),
+            allocated.ApplicationId, OfferResponseAction.Decline, CancellationToken.None);
+
+        Assert.True(declineResult.Succeeded);
+        Assert.Single(notifier.Promoted);
+
+        var expiryFixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var expiryContext = expiryFixture.Context;
+        AddApplication(expiryContext, expiryFixture.UserId, expiryFixture.Course.CourseId,
+            AdmissionStatus.Approved, ApplicantCategory.General, verified: true, score: 90m);
+        await expiryContext.SaveChangesAsync();
+        var expiryNotifier = new CapturingAllocationNotifier { ThrowOnSend = true };
+        var expiryService = CreateService(expiryContext, FixedUtcNow.AddDays(8), expiryNotifier);
+        Assert.True((await CreateService(expiryContext, notifier: expiryNotifier).PublishAsync(
+            Officer, expiryFixture.Course.CourseId, "notification-expiry", CancellationToken.None)).Succeeded);
+
+        var expiryResult = await expiryService.ExpireOffersAsync(Officer, expiryFixture.Course.CourseId, CancellationToken.None);
+
+        Assert.True(expiryResult.Succeeded);
+        Assert.Single(expiryNotifier.Expired);
+    }
+
+    [Fact]
     public async Task PublishWithSameKeyReplaysWithoutAddingRows()
     {
         var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
@@ -740,12 +798,16 @@ public sealed class SeatAllocationServiceTests
         return new AllocationActor(userId, new HashSet<string>([role], StringComparer.Ordinal));
     }
 
-    private static SeatAllocationService CreateService(ApplicationDbContext context, DateTimeOffset? now = null) => new(
+    private static SeatAllocationService CreateService(
+        ApplicationDbContext context,
+        DateTimeOffset? now = null,
+        IAllocationNotifier? notifier = null) => new(
         new SeatAllocationRepository(context),
         new AdmissionApplicationRepository(context),
         new SeatAllocationEngine(),
         new FixedTimeProvider(now ?? FixedUtcNow),
-        new SeatAllocationOptions());
+        new SeatAllocationOptions(),
+        notifier);
 
     private static ApplicationDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ApplicationDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -756,5 +818,35 @@ public sealed class SeatAllocationServiceTests
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+
+    private sealed class CapturingAllocationNotifier : IAllocationNotifier
+    {
+        public List<AllocationNotificationData> Created { get; } = [];
+        public List<AllocationNotificationData> Promoted { get; } = [];
+        public List<AllocationNotificationData> Expired { get; } = [];
+        public bool ThrowOnSend { get; init; }
+
+        public Task OfferCreatedAsync(AllocationNotificationData data, CancellationToken cancellationToken)
+        {
+            Created.Add(data);
+            return ThrowIfRequested();
+        }
+
+        public Task OfferPromotedAsync(AllocationNotificationData data, CancellationToken cancellationToken)
+        {
+            Promoted.Add(data);
+            return ThrowIfRequested();
+        }
+
+        public Task OfferExpiredAsync(AllocationNotificationData data, CancellationToken cancellationToken)
+        {
+            Expired.Add(data);
+            return ThrowIfRequested();
+        }
+
+        private Task ThrowIfRequested() => ThrowOnSend
+            ? Task.FromException(new InvalidOperationException("test notifier failure"))
+            : Task.CompletedTask;
     }
 }

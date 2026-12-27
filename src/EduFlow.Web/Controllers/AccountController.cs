@@ -1,11 +1,14 @@
 using EduFlow.Application.Domain;
+using EduFlow.Application.Services;
 using EduFlow.Infrastructure.Identity;
 using EduFlow.Infrastructure.Persistence;
 using EduFlow.Web.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using System.Text;
 
 namespace EduFlow.Web.Controllers;
 
@@ -13,7 +16,8 @@ public sealed class AccountController(
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
     ApplicationDbContext dbContext,
-    ILogger<AccountController> logger) : Controller
+    ILogger<AccountController> logger,
+    IEmailSender? emailSender = null) : Controller
 {
     [HttpGet]
     public IActionResult Register(string? returnUrl = null)
@@ -127,6 +131,111 @@ public sealed class AccountController(
         ModelState.AddModelError(string.Empty, "Invalid email or password.");
         return View(model);
     }
+
+    [HttpGet]
+    public IActionResult ForgotPassword() => View(new ForgotPasswordViewModel());
+
+    [HttpPost]
+    [EnableRateLimiting("auth")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ForgotPassword(
+        ForgotPasswordViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        var user = await userManager.FindByEmailAsync(model.Email);
+        if (user is not null && user.IsActive && !string.IsNullOrWhiteSpace(user.Email) && emailSender is not null)
+        {
+            try
+            {
+                var token = await userManager.GeneratePasswordResetTokenAsync(user);
+                var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+                var resetLink = Url.Action(
+                    nameof(ResetPassword),
+                    "Account",
+                    new { userId = user.Id, email = user.Email, token = encodedToken },
+                    Request.Scheme);
+                if (!string.IsNullOrWhiteSpace(resetLink))
+                {
+                    await emailSender.SendAsync(
+                        new EmailMessage(
+                            user.Email!,
+                            "Reset your EduFlow password",
+                            $"Hello {user.FirstName},\n\nUse this link to reset your EduFlow password:\n{resetLink}\n\nThe link expires in one hour."),
+                        cancellationToken);
+                }
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "Password recovery email could not be sent.");
+            }
+        }
+
+        return RedirectToAction(nameof(ForgotPasswordConfirmation));
+    }
+
+    [HttpGet]
+    public IActionResult ForgotPasswordConfirmation() => View();
+
+    [HttpGet]
+    public IActionResult ResetPassword(
+        string? userId,
+        string? email,
+        string? token) =>
+        View(new ResetPasswordViewModel
+        {
+            UserId = userId ?? string.Empty,
+            Email = email ?? string.Empty,
+            Token = token ?? string.Empty
+        });
+
+    [HttpPost]
+    [EnableRateLimiting("auth")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetPassword(
+        ResetPasswordViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        var user = await userManager.FindByIdAsync(model.UserId);
+        IdentityResult resetResult;
+        if (user is null || !string.Equals(user.Email, model.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            resetResult = IdentityResult.Failed(new IdentityError { Description = "Invalid password reset request." });
+        }
+        else
+        {
+            try
+            {
+                var token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(model.Token));
+                resetResult = await userManager.ResetPasswordAsync(user, token, model.Password);
+            }
+            catch (FormatException)
+            {
+                resetResult = IdentityResult.Failed(new IdentityError { Description = "Invalid password reset request." });
+            }
+        }
+
+        if (!resetResult.Succeeded)
+        {
+            ModelState.AddModelError(string.Empty, "The link is invalid or has expired.");
+            return View(model);
+        }
+
+        await userManager.ResetAccessFailedCountAsync(user!);
+        return RedirectToAction(nameof(ResetPasswordConfirmation));
+    }
+
+    [HttpGet]
+    public IActionResult ResetPasswordConfirmation() => View();
 
     [HttpPost]
     [ValidateAntiForgeryToken]

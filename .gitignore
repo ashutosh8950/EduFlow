@@ -11,5 +11,6 @@ TestResults/
 .env.*
 appsettings.Development.json
 secrets.json
+App_Data/
 
 **/*-obj/

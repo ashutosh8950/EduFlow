@@ -2,6 +2,7 @@ using EduFlow.Infrastructure.Identity;
 using EduFlow.Infrastructure.Persistence;
 using EduFlow.Application.Services;
 using EduFlow.Application.Allocation;
+using EduFlow.Infrastructure.Email;
 using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http;
@@ -9,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace EduFlow.Infrastructure;
 
@@ -43,10 +45,49 @@ public static class InfrastructureServiceCollectionExtensions
             ? Math.Max(0, offerDays)
             : 7;
         services.AddSingleton(new SeatAllocationOptions { OfferDays = configuredOfferDays });
+        services.AddOptions<EmailOptions>()
+            .Bind(configuration.GetSection("Email"))
+            .Validate(options =>
+            {
+                if (!options.Provider.Equals("File", StringComparison.OrdinalIgnoreCase) &&
+                    !options.Provider.Equals("Smtp", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                if (!options.Provider.Equals("Smtp", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                return environment.IsDevelopment() ||
+                    (!string.IsNullOrWhiteSpace(options.Smtp.Host) &&
+                     options.Smtp.Port > 0 &&
+                     !string.IsNullOrWhiteSpace(options.Smtp.FromAddress) &&
+                     (string.IsNullOrWhiteSpace(options.Smtp.Username) ||
+                      !string.IsNullOrWhiteSpace(options.Smtp.Password)));
+            }, "SMTP email settings are incomplete or the email provider is invalid.")
+            .ValidateOnStart();
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<EmailOptions>>().Value);
+        services.AddSingleton<IEmailSender>(sp =>
+        {
+            var options = sp.GetRequiredService<EmailOptions>();
+            return options.Provider.Equals("Smtp", StringComparison.OrdinalIgnoreCase)
+                ? new SmtpEmailSender(options)
+                : new FileEmailSender(sp.GetRequiredService<IHostEnvironment>());
+        });
+        services.AddSingleton<IAllocationNotifier, AllocationEmailNotifier>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<SeatAllocationEngine>();
         services.AddScoped<ISeatAllocationService, SeatAllocationService>();
         services.AddScoped<IStudentProfileService, StudentProfileService>();
+
+        var resetTokenHours = double.TryParse(configuration["Auth:ResetTokenHours"], out var configuredResetTokenHours) &&
+            configuredResetTokenHours > 0
+            ? configuredResetTokenHours
+            : 1d;
+        services.Configure<DataProtectionTokenProviderOptions>(options =>
+            options.TokenLifespan = TimeSpan.FromHours(resetTokenHours));
 
         services.AddIdentity<ApplicationUser, IdentityRole>(options =>
             {

@@ -245,11 +245,21 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
             }
 
             await dbContext.SaveChangesAsync(cancellationToken);
+            var offerCreatedApplicationIds = allocation.Applicants
+                .Where(applicant => applicant.Outcome == AllocationOutcome.Allocated)
+                .Select(applicant => applicant.ApplicationId)
+                .ToArray();
+            var notifications = await BuildNotificationDataAsync(
+                courseId,
+                offerCreatedApplicationIds,
+                AllocationNotificationKind.OfferCreated,
+                cancellationToken);
             await CommitAsync(transaction, cancellationToken);
             return new AllocationPublishPersistenceResult(
                 AllocationPublishPersistenceStatus.Published,
                 run,
-                null);
+                null,
+                notifications);
         }
         catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
         {
@@ -383,11 +393,17 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
                 allocate,
                 promote,
                 cancellationToken);
+            var notifications = await BuildNotificationDataAsync(
+                allocation.CourseId,
+                batch.PromotedApplicationIds,
+                AllocationNotificationKind.OfferPromoted,
+                cancellationToken);
             await CommitAsync(transaction, cancellationToken);
             return new OfferActionPersistenceResult(
                 OfferActionPersistenceStatus.Applied,
                 batch.Allocations[applicationId],
-                null);
+                null,
+                notifications);
         }
         catch (CourseLockUnavailableException)
         {
@@ -478,8 +494,19 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
                 allocate,
                 promote,
                 cancellationToken);
+            var notifications = (await BuildNotificationDataAsync(
+                    courseId,
+                    expired.Select(item => item.ApplicationId).ToArray(),
+                    AllocationNotificationKind.OfferExpired,
+                    cancellationToken))
+                .Concat(await BuildNotificationDataAsync(
+                    courseId,
+                    batch.PromotedApplicationIds,
+                    AllocationNotificationKind.OfferPromoted,
+                    cancellationToken))
+                .ToArray();
             await CommitAsync(transaction, cancellationToken);
-            return new OfferExpiryPersistenceResult(true, expired.Count, batch.PromotedCount, null);
+            return new OfferExpiryPersistenceResult(true, expired.Count, batch.PromotedCount, null, notifications);
         }
         catch (CourseLockUnavailableException)
         {
@@ -713,7 +740,8 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
         return new ReleaseBatchResult(
             currentState.Allocations,
             audits.Count,
-            promotionRun.RunId);
+            promotionRun.RunId,
+            audits.Select(audit => audit.PromotedApplicationId).ToArray());
     }
 
     private async Task<CurrentAllocationState> LoadCurrentAllocationStateAsync(
@@ -761,6 +789,48 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
                     plan.EWSSeats),
                 applicants),
             allocations.ToDictionary(item => item.ApplicationId));
+    }
+
+    private async Task<IReadOnlyList<AllocationNotificationData>> BuildNotificationDataAsync(
+        int courseId,
+        IReadOnlyList<long> applicationIds,
+        AllocationNotificationKind kind,
+        CancellationToken cancellationToken)
+    {
+        if (applicationIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await (
+            from allocation in dbContext.ApplicationAllocations
+            join application in dbContext.AdmissionApplications
+                on allocation.ApplicationId equals application.ApplicationId
+            join user in dbContext.Users
+                on application.StudentUserId equals user.Id
+            join course in dbContext.Courses
+                on allocation.CourseId equals course.CourseId
+            where allocation.CourseId == courseId && applicationIds.Contains(allocation.ApplicationId)
+            select new
+            {
+                allocation.ApplicationId,
+                user.Email,
+                user.FirstName,
+                user.LastName,
+                CourseName = course.Name,
+                allocation.OfferDeadlineUtc
+            }).ToListAsync(cancellationToken);
+
+        return rows
+            .Where(row => !string.IsNullOrWhiteSpace(row.Email))
+            .Select(row => new AllocationNotificationData(
+                kind,
+                row.Email!,
+                $"{row.FirstName} {row.LastName}".Trim(),
+                row.CourseName,
+                $"APP-{row.ApplicationId:D8}",
+                row.OfferDeadlineUtc))
+            .ToArray();
     }
 
     private async Task<IDbContextTransaction?> BeginCourseTransactionAsyncForApplication(
@@ -817,7 +887,8 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
     private sealed record ReleaseBatchResult(
         Dictionary<long, ApplicationAllocation> Allocations,
         int PromotedCount,
-        long PromotionRunId);
+        long PromotionRunId,
+        IReadOnlyList<long> PromotedApplicationIds);
 
     private sealed class CourseLockUnavailableException : Exception
     {
