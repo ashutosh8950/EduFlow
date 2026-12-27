@@ -3,6 +3,7 @@ using EduFlow.Infrastructure.Persistence;
 using EduFlow.Application.Services;
 using EduFlow.Application.Allocation;
 using EduFlow.Infrastructure.Email;
+using EduFlow.Infrastructure.Background;
 using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http;
@@ -41,10 +42,21 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IAdmissionApplicationRepository, AdmissionApplicationRepository>();
         services.AddScoped<IAdmissionApplicationService, AdmissionApplicationService>();
         services.AddScoped<ISeatAllocationRepository, SeatAllocationRepository>();
-        var configuredOfferDays = int.TryParse(configuration["SeatAllocation:OfferDays"], out var offerDays)
-            ? Math.Max(0, offerDays)
-            : 7;
-        services.AddSingleton(new SeatAllocationOptions { OfferDays = configuredOfferDays });
+        services.AddOptions<SeatAllocationOptions>()
+            .Bind(configuration.GetSection("SeatAllocation"))
+            .PostConfigure(options =>
+            {
+                options.OfferDays = Math.Max(0, options.OfferDays);
+                options.ExpirySweepMinutes = OfferExpiryBackgroundService.NormalizeSweepMinutes(options.ExpirySweepMinutes);
+                if (environment.IsEnvironment("Testing"))
+                {
+                    options.AutoExpiryEnabled = false;
+                }
+            })
+            .Validate(options => options.ExpirySweepMinutes >= 1,
+                "SeatAllocation:ExpirySweepMinutes must be at least 1.")
+            .ValidateOnStart();
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<SeatAllocationOptions>>().Value);
         services.AddOptions<EmailOptions>()
             .Bind(configuration.GetSection("Email"))
             .Validate(options =>
@@ -81,6 +93,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<SeatAllocationEngine>();
         services.AddScoped<ISeatAllocationService, SeatAllocationService>();
         services.AddScoped<IStudentProfileService, StudentProfileService>();
+        services.AddHostedService<OfferExpiryBackgroundService>();
 
         var resetTokenHours = double.TryParse(configuration["Auth:ResetTokenHours"], out var configuredResetTokenHours) &&
             configuredResetTokenHours > 0

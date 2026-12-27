@@ -3,8 +3,12 @@ using EduFlow.Application.Allocation;
 using EduFlow.Application.Domain;
 using EduFlow.Application.Services;
 using EduFlow.Infrastructure.Identity;
+using EduFlow.Infrastructure.Background;
 using EduFlow.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace EduFlow.Tests;
 
@@ -675,6 +679,86 @@ public sealed class SeatAllocationServiceTests
     }
 
     [Fact]
+    public async Task AutomaticExpirySweepExpiresOffersPromotesWaitlistAndIsIdempotent()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var waitlistedUserId = AddUser(context, "automatic-waitlisted");
+        var allocated = AddApplication(context, fixture.UserId, fixture.Course.CourseId,
+            AdmissionStatus.Approved, ApplicantCategory.General, verified: true, score: 90m);
+        var waitlisted = AddApplication(context, waitlistedUserId, fixture.Course.CourseId,
+            AdmissionStatus.Approved, ApplicantCategory.General, verified: true, score: 80m);
+        await context.SaveChangesAsync();
+        Assert.True((await CreateService(context).PublishAsync(
+            Officer, fixture.Course.CourseId, "automatic-expiry", CancellationToken.None)).Succeeded);
+
+        using var provider = CreateExpirySweepProvider(fixture.DatabaseName, fixture.DatabaseRoot, FixedUtcNow.AddDays(8));
+        var logger = provider.GetRequiredService<ILogger<OfferExpiryBackgroundService>>();
+        var options = new SeatAllocationOptions { ExpirySweepMinutes = 15 };
+        var sweeper = new OfferExpiryBackgroundService(
+            provider.GetRequiredService<IServiceScopeFactory>(), options, logger);
+
+        await sweeper.SweepOnceAsync(CancellationToken.None);
+
+        await using var firstAssertionContext = CreateDbContext(fixture.DatabaseName, fixture.DatabaseRoot);
+        var expired = await firstAssertionContext.ApplicationAllocations.SingleAsync(item => item.ApplicationId == allocated.ApplicationId);
+        var promoted = await firstAssertionContext.ApplicationAllocations.SingleAsync(item => item.ApplicationId == waitlisted.ApplicationId);
+        Assert.Equal(AllocationOutcome.Released, expired.Outcome);
+        Assert.Equal(AllocationOfferResponse.Expired, expired.OfferResponse);
+        Assert.Equal(AllocationOutcome.Allocated, promoted.Outcome);
+        Assert.Equal(AllocationOfferResponse.Pending, promoted.OfferResponse);
+        Assert.Single(await firstAssertionContext.AllocationPromotionAudits.ToListAsync());
+
+        await sweeper.SweepOnceAsync(CancellationToken.None);
+
+        await using var secondAssertionContext = CreateDbContext(fixture.DatabaseName, fixture.DatabaseRoot);
+        Assert.Single(await secondAssertionContext.AllocationPromotionAudits.ToListAsync());
+        Assert.Equal(AllocationOutcome.Allocated,
+            (await secondAssertionContext.ApplicationAllocations.SingleAsync(item => item.ApplicationId == waitlisted.ApplicationId)).Outcome);
+    }
+
+    [Fact]
+    public async Task AutomaticExpirySweepLeavesFutureOffersUntouched()
+    {
+        var fixture = await CreateCourseWithPlanAsync(new SeatAllocationSeatPlan(1, 1, 0, 0, 0, 0));
+        await using var context = fixture.Context;
+        var application = AddApplication(context, fixture.UserId, fixture.Course.CourseId,
+            AdmissionStatus.Approved, ApplicantCategory.General, verified: true, score: 90m);
+        await context.SaveChangesAsync();
+        Assert.True((await CreateService(context).PublishAsync(
+            Officer, fixture.Course.CourseId, "automatic-future", CancellationToken.None)).Succeeded);
+
+        using var provider = CreateExpirySweepProvider(fixture.DatabaseName, fixture.DatabaseRoot, FixedUtcNow.AddDays(1));
+        var logger = provider.GetRequiredService<ILogger<OfferExpiryBackgroundService>>();
+        var sweeper = new OfferExpiryBackgroundService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            new SeatAllocationOptions(),
+            logger);
+
+        await sweeper.SweepOnceAsync(CancellationToken.None);
+
+        await using var assertionContext = CreateDbContext(fixture.DatabaseName, fixture.DatabaseRoot);
+        var current = await assertionContext.ApplicationAllocations.SingleAsync(item => item.ApplicationId == application.ApplicationId);
+        Assert.Equal(AllocationOutcome.Allocated, current.Outcome);
+        Assert.Equal(AllocationOfferResponse.Pending, current.OfferResponse);
+    }
+
+    [Fact]
+    public async Task AutomaticExpirySweepExceptionIsContainedAndIntervalIsClamped()
+    {
+        using var loggerFactory = LoggerFactory.Create(_ => { });
+        var sweeper = new OfferExpiryBackgroundService(
+            new ThrowingScopeFactory(),
+            new SeatAllocationOptions { ExpirySweepMinutes = 0 },
+            loggerFactory.CreateLogger<OfferExpiryBackgroundService>());
+
+        Assert.False(await sweeper.TrySweepOnceAsync(CancellationToken.None));
+        Assert.False(await sweeper.TrySweepOnceAsync(CancellationToken.None));
+        Assert.Equal(1, OfferExpiryBackgroundService.NormalizeSweepMinutes(0));
+        Assert.Equal(15, new SeatAllocationOptions().ExpirySweepMinutes);
+    }
+
+    [Fact]
     public async Task UpdatingMissingSeatPlanAfterPublishedRunIsLocked()
     {
         var fixture = await CreateCourseWithoutPlanAsync();
@@ -714,7 +798,9 @@ public sealed class SeatAllocationServiceTests
 
     private static async Task<CourseFixture> CreateCourseWithoutPlanAsync()
     {
-        var context = CreateDbContext();
+        var databaseName = Guid.NewGuid().ToString();
+        var databaseRoot = new InMemoryDatabaseRoot();
+        var context = CreateDbContext(databaseName, databaseRoot);
         var userId = AddUser(context, "student");
         var course = new Course
         {
@@ -725,7 +811,7 @@ public sealed class SeatAllocationServiceTests
         };
         context.Courses.Add(course);
         await context.SaveChangesAsync();
-        return new CourseFixture(context, course, userId);
+        return new CourseFixture(context, course, userId, databaseName, databaseRoot);
     }
 
     private static AdmissionApplication AddApplication(
@@ -809,15 +895,58 @@ public sealed class SeatAllocationServiceTests
         new SeatAllocationOptions(),
         notifier);
 
-    private static ApplicationDbContext CreateDbContext() => new(new DbContextOptionsBuilder<ApplicationDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString())
-        .Options);
+    private static ApplicationDbContext CreateDbContext(
+        string? databaseName = null,
+        InMemoryDatabaseRoot? databaseRoot = null)
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>();
+        var name = databaseName ?? Guid.NewGuid().ToString();
+        if (databaseRoot is null)
+        {
+            options.UseInMemoryDatabase(name);
+        }
+        else
+        {
+            options.UseInMemoryDatabase(name, databaseRoot);
+        }
 
-    private sealed record CourseFixture(ApplicationDbContext Context, Course Course, string UserId);
+        return new ApplicationDbContext(options.Options);
+    }
+
+    private static ServiceProvider CreateExpirySweepProvider(
+        string databaseName,
+        InMemoryDatabaseRoot databaseRoot,
+        DateTimeOffset now)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped<ApplicationDbContext>(_ => CreateDbContext(databaseName, databaseRoot));
+        services.AddScoped<ISeatAllocationRepository, SeatAllocationRepository>();
+        services.AddScoped<IAdmissionApplicationRepository, AdmissionApplicationRepository>();
+        services.AddScoped<ISeatAllocationService>(serviceProvider => new SeatAllocationService(
+            serviceProvider.GetRequiredService<ISeatAllocationRepository>(),
+            serviceProvider.GetRequiredService<IAdmissionApplicationRepository>(),
+            new SeatAllocationEngine(),
+            new FixedTimeProvider(now),
+            new SeatAllocationOptions()));
+        return services.BuildServiceProvider();
+    }
+
+    private sealed record CourseFixture(
+        ApplicationDbContext Context,
+        Course Course,
+        string UserId,
+        string DatabaseName,
+        InMemoryDatabaseRoot DatabaseRoot);
 
     private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+
+    private sealed class ThrowingScopeFactory : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => throw new InvalidOperationException("test sweep failure");
     }
 
     private sealed class CapturingAllocationNotifier : IAllocationNotifier

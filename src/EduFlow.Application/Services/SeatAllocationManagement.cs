@@ -89,6 +89,8 @@ public sealed record StudentAllocationDto(
 public sealed class SeatAllocationOptions
 {
     public int OfferDays { get; set; } = 7;
+    public int ExpirySweepMinutes { get; set; } = 15;
+    public bool AutoExpiryEnabled { get; set; } = true;
 }
 
 public enum OfferResponseAction

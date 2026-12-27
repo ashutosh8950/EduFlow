@@ -8,6 +8,8 @@ public interface ISeatAllocationRepository
     Task<CourseSeatPlan?> GetSeatPlanAsync(int courseId, CancellationToken cancellationToken);
     Task<bool> CourseExistsAsync(int courseId, CancellationToken cancellationToken);
     Task<bool> HasPublishedAllocationAsync(int courseId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<int>> GetPublishedCourseIdsAsync(CancellationToken cancellationToken);
+    Task<string?> GetPublishedRunActorUserIdAsync(int courseId, CancellationToken cancellationToken);
     Task<IReadOnlyList<AdmissionApplication>> GetApprovedApplicationsAsync(int courseId, CancellationToken cancellationToken);
     Task<AdmissionApplication?> GetApplicationAsync(long applicationId, CancellationToken cancellationToken);
     Task<IReadOnlyList<ApplicationAllocation>> GetCurrentAllocationsAsync(int courseId, CancellationToken cancellationToken);

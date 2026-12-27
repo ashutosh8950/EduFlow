@@ -27,6 +27,7 @@
 {
     <div class="alert alert-danger" role="alert">@Model.Error</div>
 }
+<p class="text-muted small">Expired offers are also processed automatically every @Model.ExpirySweepMinutes minutes.</p>
 @if (preview?.SeatPlanMessage is not null)
 {
     <div class="alert alert-warning" role="status">@preview.SeatPlanMessage</div>

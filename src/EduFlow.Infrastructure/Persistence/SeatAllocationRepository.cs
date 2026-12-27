@@ -31,6 +31,22 @@ public sealed class SeatAllocationRepository(ApplicationDbContext dbContext) : I
             cancellationToken);
     }
 
+    public async Task<IReadOnlyList<int>> GetPublishedCourseIdsAsync(CancellationToken cancellationToken) =>
+        await dbContext.AllocationRuns
+            .AsNoTracking()
+            .Select(run => run.CourseId)
+            .Distinct()
+            .OrderBy(courseId => courseId)
+            .ToListAsync(cancellationToken);
+
+    public Task<string?> GetPublishedRunActorUserIdAsync(int courseId, CancellationToken cancellationToken) =>
+        dbContext.AllocationRuns
+            .AsNoTracking()
+            .Where(run => run.CourseId == courseId)
+            .OrderByDescending(run => run.CompletedUtc)
+            .Select(run => run.TriggeredByUserId)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<AdmissionApplication>> GetApprovedApplicationsAsync(
         int courseId,
         CancellationToken cancellationToken) =>

@@ -14,7 +14,8 @@ public sealed class AdmissionsController(
     IAdmissionApplicationService admissionService,
     ISeatAllocationService seatAllocationService,
     ICourseService courseService,
-    UserManager<ApplicationUser> userManager) : Controller
+    UserManager<ApplicationUser> userManager,
+    SeatAllocationOptions allocationOptions) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(
@@ -267,6 +268,7 @@ public sealed class AdmissionsController(
             ApplicantNames = await GetApplicantNamesAsync(preview.Value, cancellationToken),
             IsPublished = publishedRun is not null,
             PublishedUtc = publishedRun?.CompletedUtc,
+            ExpirySweepMinutes = allocationOptions.ExpirySweepMinutes,
             Error = ModelState.IsValid
                 ? preview.Error
                 : string.Join(" ", ModelState.Values

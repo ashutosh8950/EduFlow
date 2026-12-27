@@ -60,6 +60,7 @@ public sealed class AllocationPageViewModel
     public IReadOnlyDictionary<long, string> ApplicantNames { get; set; } = new Dictionary<long, string>();
     public bool IsPublished { get; set; }
     public DateTimeOffset? PublishedUtc { get; set; }
+    public int ExpirySweepMinutes { get; set; }
     public string? Error { get; set; }
     public string IdempotencyKey { get; set; } = string.Empty;
 }
