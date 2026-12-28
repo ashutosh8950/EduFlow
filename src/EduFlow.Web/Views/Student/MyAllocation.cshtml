@@ -1,7 +1,36 @@
 @using EduFlow.Application.Allocation
+@using System.Globalization
 @model EduFlow.Web.Models.StudentAllocationPageViewModel
 @{
     ViewData["Title"] = "My allocation";
+    var allocation = Model.Allocation;
+    var offerDeadline = allocation?.OfferDeadlineUtc;
+    var now = DateTimeOffset.UtcNow;
+    var isAccepted = allocation?.OfferResponse == AllocationOfferResponse.Accepted;
+    var isDeclined = allocation?.OfferResponse == AllocationOfferResponse.Declined;
+    var isDeadlineExpired = offerDeadline is { } deadline && deadline <= now;
+    var isExpired = allocation?.OfferResponse == AllocationOfferResponse.Expired || isDeadlineExpired;
+    var isReleased = allocation?.Outcome == AllocationOutcome.Released;
+    var isPendingOffer = allocation is not null && allocation.Outcome == AllocationOutcome.Allocated && allocation.OfferResponse == AllocationOfferResponse.Pending;
+    var showOfferRing = isPendingOffer && offerDeadline is { } pendingDeadline && pendingDeadline > now;
+    var remaining = showOfferRing ? offerDeadline!.Value - now : TimeSpan.Zero;
+    var totalOfferWindow = showOfferRing ? offerDeadline!.Value - allocation!.UpdatedUtc : TimeSpan.Zero;
+    var remainingRatio = totalOfferWindow.TotalSeconds > 0
+        ? Math.Clamp(remaining.TotalSeconds / totalOfferWindow.TotalSeconds, 0d, 1d)
+        : remaining > TimeSpan.Zero ? 1d : 0d;
+    var ringCircumference = 276.46d;
+    var ringOffset = ringCircumference * (1d - remainingRatio);
+    var ringCircumferenceText = ringCircumference.ToString("0.##", CultureInfo.InvariantCulture);
+    var ringOffsetText = ringOffset.ToString("0.##", CultureInfo.InvariantCulture);
+    var daysLeft = showOfferRing && remaining > TimeSpan.Zero ? Math.Max(0, (int)Math.Ceiling(remaining.TotalDays)) : 0;
+    var ringTone = !showOfferRing || remaining <= TimeSpan.Zero || remaining.TotalHours < 1
+        ? "is-danger"
+        : remaining.TotalDays <= 2 ? "is-warning" : "is-normal";
+    var ringLabel = !showOfferRing
+        ? "No offer deadline"
+        : remaining <= TimeSpan.Zero
+            ? $"Offer expired on {offerDeadline!.Value.ToLocalTime():MMMM d, yyyy}"
+            : $"{daysLeft} days left until {offerDeadline!.Value.ToLocalTime():MMMM d, yyyy}";
 }
 
 <div class="page-heading">
@@ -12,12 +41,56 @@
 
 @if (!string.IsNullOrWhiteSpace(Model.Error) && Model.Allocation is null)
 {
-    <div class="alert alert-info" role="status">No allocation result yet.</div>
+    <div class="empty-state student-empty-state" role="status">
+        <svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><path d="M8 12h32v24H8zM14 20h12M14 27h20" /></svg>
+        <p>No allocation result yet.</p>
+        <a class="btn btn-outline-primary" asp-action="ApplicationDetails" asp-route-id="@Model.ApplicationId">Back to application</a>
+    </div>
 }
 else if (Model.Allocation is not null)
 {
-    <div class="card mb-4">
+    @if (Model.Allocation.OfferResponse == AllocationOfferResponse.Accepted)
+    {
+        <div class="alert alert-success allocation-success" role="status">Your offer has been accepted.</div>
+    }
+    <div class="card card-glass card-gradient-border mb-4 student-allocation-card">
         <div class="card-body">
+            @if (showOfferRing)
+            {
+                <div class="offer-ring-panel">
+                    <svg class="offer-ring @ringTone" viewBox="0 0 120 120" role="img" aria-label="@ringLabel">
+                        <circle class="offer-ring-track" cx="60" cy="60" r="44" fill="none" stroke-width="8" />
+                        <circle class="offer-ring-progress" cx="60" cy="60" r="44" fill="none" stroke-width="8" stroke-linecap="round" stroke-dasharray="@ringCircumferenceText" stroke-dashoffset="@ringOffsetText" transform="rotate(-90 60 60)" />
+                        <text class="offer-ring-days" x="60" y="58" text-anchor="middle">@daysLeft</text>
+                        <text class="offer-ring-label" x="60" y="75" text-anchor="middle">days left</text>
+                    </svg>
+                    <div>
+                        <p class="eyebrow mb-2">Offer deadline</p>
+                        <p class="mb-1">@offerDeadline!.Value.ToLocalTime().ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)</p>
+                        <p class="text-muted mb-0">@ringLabel</p>
+                    </div>
+                </div>
+            }
+            else if (isAccepted)
+            {
+                <div class="offer-state offer-state-success" role="status">
+                    <svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><circle cx="24" cy="24" r="18" /><path d="m15 24 6 6 12-13" /></svg>
+                    <div>
+                        <p class="mb-1"><strong>Offer accepted</strong></p>
+                        <p class="text-muted mb-0">Offer deadline: @(offerDeadline?.ToLocalTime().ToString("MMMM d, yyyy") ?? "—")</p>
+                    </div>
+                </div>
+            }
+            else if (isDeclined || isExpired || isReleased)
+            {
+                <div class="offer-state offer-state-danger" role="status">
+                    <svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><circle cx="24" cy="24" r="18" /><path d="M17 17l14 14M31 17 17 31" /></svg>
+                    <div>
+                        <p class="mb-1"><strong>@(isDeclined ? "Offer declined" : isExpired ? "Offer expired" : "Allocation released")</strong></p>
+                        <p class="text-muted mb-0">Offer deadline: @(offerDeadline?.ToLocalTime().ToString("MMMM d, yyyy") ?? "—")</p>
+                    </div>
+                </div>
+            }
             <dl class="row mb-0">
                 <dt class="col-sm-4">Outcome</dt><dd class="col-sm-8"><span class="status-badge status-@Model.Allocation.Outcome.ToString().ToLowerInvariant()">@Model.Allocation.Outcome</span></dd>
                 <dt class="col-sm-4">Seat pool</dt><dd class="col-sm-8">@(Model.Allocation.SeatPool?.ToString() ?? "—")</dd>

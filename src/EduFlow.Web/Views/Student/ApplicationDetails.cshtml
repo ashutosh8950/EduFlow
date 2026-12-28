@@ -1,5 +1,38 @@
 @model EduFlow.Web.Models.StudentApplicationDetailsViewModel
-@{ ViewData["Title"] = "Application details"; }
+@using EduFlow.Application.Allocation
+@using EduFlow.Application.Domain
+@{
+    ViewData["Title"] = "Application details";
+    var allocation = Model.Allocation;
+    var terminalLabel = Model.Status switch
+    {
+        AdmissionStatus.Rejected => "Application rejected",
+        AdmissionStatus.Withdrawn => "Application withdrawn",
+        _ when allocation?.OfferResponse == AllocationOfferResponse.Declined => "Offer declined",
+        _ when allocation?.OfferResponse == AllocationOfferResponse.Expired => "Offer expired",
+        _ when allocation?.Outcome == AllocationOutcome.Released => "Allocation released",
+        _ => null
+    };
+    var submittedComplete = Model.Status != AdmissionStatus.Draft;
+    var reviewComplete = Model.Status is AdmissionStatus.Approved or AdmissionStatus.Rejected or AdmissionStatus.Withdrawn || allocation is not null;
+    var approvedComplete = Model.Status == AdmissionStatus.Approved || allocation is not null;
+    var allocatedComplete = allocation is not null;
+    var acceptedComplete = allocation?.OfferResponse == AllocationOfferResponse.Accepted;
+    var submittedStepComplete = submittedComplete;
+    var reviewStepComplete = submittedStepComplete && reviewComplete;
+    var approvedStepComplete = reviewStepComplete && approvedComplete;
+    var allocatedStepComplete = approvedStepComplete && allocatedComplete;
+    var acceptedStepComplete = allocatedStepComplete && acceptedComplete;
+    var submittedCurrent = Model.Status is AdmissionStatus.Draft or AdmissionStatus.Submitted;
+    var reviewCurrent = Model.Status == AdmissionStatus.UnderReview && submittedStepComplete;
+    var approvedCurrent = false;
+    var allocatedCurrent = Model.Status == AdmissionStatus.Approved && allocation is null && terminalLabel is null && approvedStepComplete;
+    var acceptedCurrent = allocation?.OfferResponse == AllocationOfferResponse.Pending && terminalLabel is null && allocatedStepComplete;
+    string StepClass(bool complete, bool current) => complete ? (current ? "is-current" : "is-complete") : "is-upcoming";
+    string StepState(bool complete, bool current) => complete ? (current ? "current" : "completed") : "upcoming";
+    string DisplayStatus(AdmissionStatus status) => status == AdmissionStatus.UnderReview ? "Under review" : status.ToString();
+}
+<p class="eyebrow mb-2">Student workspace</p>
 <h1>@Model.Reference</h1><p><strong>@Model.CourseCode — @Model.CourseName</strong></p>
 <dl class="row"><dt class="col-sm-3">Status</dt><dd class="col-sm-9"><span class="status-badge status-@Model.Status.ToString().ToLowerInvariant()">@Model.Status</span></dd><dt class="col-sm-3">Submitted</dt><dd class="col-sm-9">@(Model.SubmittedUtc?.ToLocalTime().ToString("g") ?? "Not submitted")</dd></dl>
 @if (Model.Status == EduFlow.Application.Domain.AdmissionStatus.Draft)
@@ -7,12 +40,32 @@
     <a class="btn btn-primary" asp-action="EditApplication" asp-route-id="@Model.ApplicationId">Edit / Resume draft</a>
 }
 <a class="btn btn-outline-primary" asp-action="MyAllocation" asp-route-id="@Model.ApplicationId">My allocation</a>
+<section class="card card-glass card-gradient-border student-timeline-card mt-4" aria-labelledby="application-timeline-heading">
+    <div class="card-body">
+        <h2 id="application-timeline-heading" class="h4">Application progress</h2>
+        <ol class="student-timeline">
+            <li class="@StepClass(submittedStepComplete, submittedCurrent)"><span class="student-timeline-marker" aria-hidden="true">@(submittedStepComplete && !submittedCurrent ? "✓" : "")</span><div><strong>Submitted</strong><span class="visually-hidden"> (@StepState(submittedStepComplete, submittedCurrent))</span></div></li>
+            <li class="@StepClass(reviewStepComplete, reviewCurrent)"><span class="student-timeline-marker" aria-hidden="true">@(reviewStepComplete && !reviewCurrent ? "✓" : "")</span><div><strong>Under review</strong><span class="visually-hidden"> (@StepState(reviewStepComplete, reviewCurrent))</span></div></li>
+            <li class="@StepClass(approvedStepComplete, approvedCurrent)"><span class="student-timeline-marker" aria-hidden="true">@(approvedStepComplete && !approvedCurrent ? "✓" : "")</span><div><strong>Approved</strong><span class="visually-hidden"> (@StepState(approvedStepComplete, approvedCurrent))</span></div></li>
+            <li class="@StepClass(allocatedStepComplete, allocatedCurrent)"><span class="student-timeline-marker" aria-hidden="true">@(allocatedStepComplete && !allocatedCurrent ? "✓" : "")</span><div><strong>Allocated</strong><span class="visually-hidden"> (@StepState(allocatedStepComplete, allocatedCurrent))</span></div></li>
+            <li class="@StepClass(acceptedStepComplete, acceptedCurrent)"><span class="student-timeline-marker" aria-hidden="true">@(acceptedStepComplete && !acceptedCurrent ? "✓" : "")</span><div><strong>Offer accepted</strong><span class="visually-hidden"> (@StepState(acceptedStepComplete, acceptedCurrent))</span></div></li>
+        </ol>
+        @if (terminalLabel is not null)
+        {
+            <div class="student-timeline-terminal status-danger" role="status">@terminalLabel</div>
+        }
+    </div>
+</section>
 <section class="card mt-4" aria-labelledby="allocation-heading">
     <div class="card-body">
         <h2 id="allocation-heading" class="h4">Allocation result</h2>
         @if (Model.Allocation is null)
         {
-            <p class="mb-0 text-muted">No allocation result yet.</p>
+            <div class="student-empty-inline">
+                <svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><path d="M8 12h32v24H8zM14 20h12M14 27h20" /></svg>
+                <p class="mb-2 text-muted">No allocation result yet.</p>
+                <a asp-action="MyAllocation" asp-route-id="@Model.ApplicationId">View my allocation</a>
+            </div>
         }
         else
         {
@@ -29,6 +82,6 @@
         }
     </div>
 </section>
-<h2>Personal statement</h2><p class="white-space-pre-line">@(Model.PersonalStatement ?? "No statement saved.")</p>
+<h2 class="student-personal-statement-heading">Personal statement</h2><p class="white-space-pre-line">@(Model.PersonalStatement ?? "No statement saved.")</p>
 <h2>Status history</h2>
-@if (Model.StatusHistory.Count == 0) { <p class="text-muted">No status changes yet.</p> } else { <ul class="list-group">@foreach (var item in Model.StatusHistory) { <li class="list-group-item"><span class="status-badge status-@item.ToStatus.ToString().ToLowerInvariant()">@item.ToStatus</span> <span class="text-muted">@item.ChangedAtUtc.ToLocalTime().ToString("g")</span>@if (!string.IsNullOrWhiteSpace(item.PublicMessage)) { <div class="mt-2">@item.PublicMessage</div> }</li>}</ul> }
+@if (Model.StatusHistory.Count == 0) { <p class="text-muted">No status changes yet.</p> } else { <ul class="list-group">@foreach (var item in Model.StatusHistory) { <li class="list-group-item"><span class="status-badge status-@item.ToStatus.ToString().ToLowerInvariant()">@DisplayStatus(item.ToStatus)</span> <span class="text-muted">@item.ChangedAtUtc.ToLocalTime().ToString("g")</span>@if (!string.IsNullOrWhiteSpace(item.PublicMessage)) { <div class="mt-2">@item.PublicMessage</div> }</li>}</ul> }

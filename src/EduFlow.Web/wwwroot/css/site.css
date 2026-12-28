@@ -275,7 +275,41 @@ p, label, .form-text { color: var(--text-secondary); }
 .auth-pitch p:last-child { color: var(--text-secondary); font-size: 1rem; }
 .admissions-date-field { min-width: 10.5rem; }
 .admissions-date-field .form-control { min-width: 10.5rem; }
+.student-timeline-card { max-width: 760px; }
+.student-timeline { position: relative; display: grid; gap: var(--space-4); margin: var(--space-6) 0 0; padding: 0; list-style: none; }
+.student-timeline::before { position: absolute; top: .55rem; bottom: .55rem; left: .65rem; width: 1px; content: ""; background: linear-gradient(var(--accent-magenta), var(--accent-purple), var(--border)); }
+.student-timeline li { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-3); min-height: 1.5rem; color: var(--text-muted); }
+.student-timeline-marker { display: grid; width: 1.35rem; height: 1.35rem; flex: 0 0 1.35rem; place-items: center; border: 1px solid var(--border); border-radius: 50%; background: var(--surface-2); color: var(--status-success); font-size: .78rem; font-weight: 800; line-height: 1; }
+.student-timeline .is-complete { color: var(--text-primary); }
+.student-timeline .is-complete .student-timeline-marker { border-color: var(--status-success); background: rgba(117, 211, 154, .14); }
+.student-timeline .is-current { color: var(--text-primary); font-weight: 700; }
+.student-timeline .is-current .student-timeline-marker { border-color: var(--accent-magenta); background: var(--accent-magenta); box-shadow: 0 0 0 5px rgba(232, 121, 249, .13), var(--glow-magenta); }
+.student-timeline .is-upcoming .student-timeline-marker { opacity: .62; }
+.student-timeline-terminal { margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid rgba(237, 135, 154, .35); border-radius: var(--radius-md); color: var(--status-danger); background: rgba(237, 135, 154, .1); }
+.student-personal-statement-heading { margin-top: var(--space-8); }
+.student-empty-inline, .student-empty-state { display: grid; justify-items: start; gap: var(--space-2); }
+.student-empty-inline svg, .student-empty-state svg { width: 2.75rem; height: 2.75rem; fill: none; stroke: var(--accent-magenta); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
+.student-empty-state { padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); }
+.student-empty-state p { margin: 0; color: var(--text-secondary); }
+.student-allocation-card { max-width: 860px; }
+.offer-ring-panel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); margin-bottom: var(--space-6); padding-bottom: var(--space-5); border-bottom: 1px solid var(--border); }
+.offer-ring { width: 9rem; height: 9rem; flex: 0 0 9rem; overflow: visible; }
+.offer-ring-track { stroke: var(--border); }
+.offer-ring-progress { stroke: var(--accent-magenta); }
+.offer-ring.is-warning .offer-ring-progress { stroke: var(--status-warning); }
+.offer-ring.is-danger .offer-ring-progress { stroke: var(--status-danger); }
+.offer-ring-days { fill: var(--text-primary); font-family: var(--font-display); font-size: 1.55rem; font-weight: 800; }
+.offer-ring-label { fill: var(--text-muted); font-family: var(--font-mono); font-size: .52rem; letter-spacing: .08em; text-transform: uppercase; }
+.allocation-success { max-width: 860px; }
+.offer-state { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); padding-bottom: var(--space-5); border-bottom: 1px solid var(--border); }
+.offer-state svg { width: 3.5rem; height: 3.5rem; flex: 0 0 3.5rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; }
+.offer-state-success { color: var(--status-success); }
+.offer-state-danger { color: var(--status-danger); }
+.offer-state p { color: var(--text-primary); }
+.offer-state .text-muted { color: var(--text-muted) !important; }
+.privacy-copy { max-width: 70ch; }
 .app-hero::before, .page-heading::before { position: absolute; top: 0; left: 0; width: 74px; height: 2px; content: ""; background: linear-gradient(90deg, var(--ef-violet), var(--ef-primary)); }
+.page-heading::before { display: none; }
 .eyebrow { color: var(--ef-primary); font-family: var(--ef-mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 
@@ -288,6 +322,7 @@ p, label, .form-text { color: var(--text-secondary); }
   .dashboard-stat-card:hover, .card-glass:hover, .card-gradient-border:hover { transform: translateY(-2px); }
   .home-preview:hover { transform: perspective(1100px) rotateY(0) rotateX(0); }
   .home-timeline .is-current .home-timeline-marker { animation: ef-current-pulse 1.8s ease-in-out infinite; }
+  .student-timeline .is-current .student-timeline-marker { animation: ef-current-pulse 1.8s ease-in-out infinite; }
   .home-hero::after { animation: ef-aurora-drift 26s ease-in-out infinite alternate; }
 }
 
