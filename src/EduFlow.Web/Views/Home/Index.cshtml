@@ -2,29 +2,51 @@
     ViewData["Title"] = "Home Page";
 }
 
-<div class="app-hero home-hero text-center">
-    <p class="eyebrow mb-3">Student admissions, in one flow</p>
-    <h1 class="display-4 mb-3">Move applications<br /><span class="text-primary">forward with clarity.</span></h1>
-    <p class="lead mx-auto mb-4 home-hero-copy">EduFlow brings course discovery, student applications and admissions review into one focused workspace.</p>
-    <div class="hero-actions justify-content-center">
-        @if (User.IsInRole("Student"))
-        {
-            <a class="btn btn-primary px-4" asp-controller="Student" asp-action="Courses">Browse courses</a>
-            <a class="btn btn-outline-secondary px-4" asp-controller="Student" asp-action="MyApplications">View applications</a>
-        }
-        else if (User.IsInRole("AdmissionsOfficer") || User.IsInRole("Administrator"))
-        {
-            <a class="btn btn-primary px-4" asp-controller="Admissions" asp-action="Index">Open review queue</a>
-        }
-        else
-        {
-            <a class="btn btn-primary px-4" asp-controller="Account" asp-action="Register">Create student account</a>
-            <a class="btn btn-outline-secondary px-4" asp-controller="Account" asp-action="Login">Sign in</a>
-        }
+<div class="app-hero home-hero home-hero-layout">
+    <div class="home-hero-copy-column">
+        <p class="eyebrow mb-3">Student admissions, in one flow</p>
+        <h1 class="display-4 mb-3">Move applications<br /><span class="text-primary">forward with clarity.</span></h1>
+        <p class="lead mb-4 home-hero-copy">EduFlow brings course discovery, student applications and admissions review into one focused workspace.</p>
+        <div class="hero-actions">
+            @if (User.IsInRole("Student"))
+            {
+                <a class="btn btn-primary px-4" asp-controller="Student" asp-action="Courses">Browse courses</a>
+                <a class="btn btn-outline-secondary px-4" asp-controller="Student" asp-action="MyApplications">View applications</a>
+            }
+            else if (User.IsInRole("AdmissionsOfficer") || User.IsInRole("Administrator"))
+            {
+                <a class="btn btn-primary px-4" asp-controller="Admissions" asp-action="Index">Open review queue</a>
+            }
+            else
+            {
+                <a class="btn btn-primary px-4" asp-controller="Account" asp-action="Register">Create student account</a>
+                <a class="btn btn-outline-secondary px-4" asp-controller="Account" asp-action="Login">Sign in</a>
+            }
+        </div>
+    </div>
+    <div class="home-preview card-glass card-gradient-border" aria-label="Sample application timeline illustration">
+        <div class="home-preview-topline">
+            <span class="eyebrow">Sample application</span>
+            <span class="home-preview-sample">Illustration</span>
+        </div>
+        <div class="home-preview-heading">
+            <div>
+                <p class="home-preview-reference">APP-00001234</p>
+                <h2>Sample Course</h2>
+            </div>
+            <span class="status-badge status-approved">Allocated</span>
+        </div>
+        <ol class="home-timeline" aria-hidden="true">
+            <li class="is-done"><span class="home-timeline-marker"><svg aria-hidden="true" viewBox="0 0 16 16" focusable="false"><path d="m3.5 8 3 3 6-6" /></svg></span><span>Submitted</span></li>
+            <li class="is-done"><span class="home-timeline-marker"><svg aria-hidden="true" viewBox="0 0 16 16" focusable="false"><path d="m3.5 8 3 3 6-6" /></svg></span><span>Under review</span></li>
+            <li class="is-done"><span class="home-timeline-marker"><svg aria-hidden="true" viewBox="0 0 16 16" focusable="false"><path d="m3.5 8 3 3 6-6" /></svg></span><span>Approved</span></li>
+            <li class="is-current"><span class="home-timeline-marker"></span><span>Allocated</span></li>
+            <li class="is-upcoming"><span class="home-timeline-marker"></span><span>Offer</span></li>
+        </ol>
     </div>
 </div>
 
-<section class="pipeline-strip card-glass" aria-labelledby="pipeline-heading">
+<section class="home-story card-glass" aria-labelledby="pipeline-heading">
     <div class="pipeline-heading">
         <p class="eyebrow mb-2">The EduFlow path</p>
         <h2 id="pipeline-heading" class="h4 mb-0">A clearer admissions pipeline</h2>
@@ -32,42 +54,40 @@
     <div class="pipeline-nodes">
         <div class="pipeline-node">
             <span class="pipeline-node-number">01</span>
-            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5M8.5 11h5M11 8.5v5" /></svg></span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5M8.5 11h5M11 8.5v5" /></svg></span>
             <h3>Discover</h3>
             <p>Explore courses that fit your goals.</p>
         </div>
         <div class="pipeline-node">
             <span class="pipeline-node-number">02</span>
-            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5 4.5h14v15H5zM8 8h8M8 12h8M8 16h5" /></svg></span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M5 4.5h14v15H5zM8 8h8M8 12h8M8 16h5" /></svg></span>
             <h3>Apply</h3>
             <p>Build and submit your application.</p>
         </div>
         <div class="pipeline-node">
             <span class="pipeline-node-number">03</span>
-            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 6.5h16M6.5 4v5M17.5 4v5M5 10h14v9H5zM8 14h3M8 17h6" /></svg></span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M4 6.5h16M6.5 4v5M17.5 4v5M5 10h14v9H5zM8 14h3M8 17h6" /></svg></span>
             <h3>Review</h3>
             <p>Admissions teams assess each submission.</p>
         </div>
         <div class="pipeline-node">
             <span class="pipeline-node-number">04</span>
-            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 6h16v12H4zM8 10h8M8 14h5" /></svg></span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M4 6h16v12H4zM8 10h8M8 14h5" /></svg></span>
             <h3>Allocate</h3>
             <p>Merit and reservation rules guide results.</p>
         </div>
         <div class="pipeline-node">
             <span class="pipeline-node-number">05</span>
-            <span class="pipeline-node-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 7h16v10H4zM7 10h5M7 14h3M16 10v4" /></svg></span>
+            <span class="pipeline-node-icon" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M4 7h16v10H4zM7 10h5M7 14h3M16 10v4" /></svg></span>
             <h3>Offer</h3>
             <p>Receive a clear next step when ready.</p>
         </div>
     </div>
-</section>
-
-<div class="row g-4 pb-4 home-feature-grid">
+    <div class="row g-4 pb-4 home-feature-grid">
     <div class="col-md-4">
         <div class="card card-glass card-gradient-border h-100">
             <div class="card-body p-4">
-                <p class="eyebrow mb-3">01 / Discover</p>
+                <p class="eyebrow mb-3">01 / Explore</p>
                 <h2 class="h4">Find the right course</h2>
                 <p class="mb-0">Explore active courses and review the details before starting an application.</p>
             </div>
@@ -76,7 +96,7 @@
     <div class="col-md-4">
         <div class="card card-glass card-gradient-border h-100">
             <div class="card-body p-4">
-                <p class="eyebrow mb-3">02 / Apply</p>
+                <p class="eyebrow mb-3">02 / Build</p>
                 <h2 class="h4">Build at your pace</h2>
                 <p class="mb-0">Save a thoughtful personal statement as a draft, resume it later and submit when ready.</p>
             </div>
@@ -85,13 +105,14 @@
     <div class="col-md-4">
         <div class="card card-glass card-gradient-border h-100">
             <div class="card-body p-4">
-                <p class="eyebrow mb-3">03 / Review</p>
+                <p class="eyebrow mb-3">03 / Decide</p>
                 <h2 class="h4">Keep decisions visible</h2>
                 <p class="mb-0">Follow public status updates while admissions teams work through the review queue.</p>
             </div>
         </div>
     </div>
 </div>
+</section>
 
 <div class="trust-row" aria-label="EduFlow principles">
     <div class="trust-item"><span class="trust-mark" aria-hidden="true">✦</span><span><strong>Merit-based allocation</strong><small>Decisions follow clear criteria.</small></span></div>
