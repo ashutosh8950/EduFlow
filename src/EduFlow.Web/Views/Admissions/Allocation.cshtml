@@ -4,6 +4,7 @@
     ViewData["Title"] = "Allocation preview";
     var preview = Model.Preview;
     var excluded = preview?.ExcludedApprovedApplications ?? [];
+    var previewReady = preview is not null;
 }
 
 <div class="page-heading d-flex flex-wrap justify-content-between align-items-end gap-3">
@@ -15,11 +16,17 @@
     <a class="btn btn-outline-secondary" asp-action="AllocationCourses">Choose another course</a>
 </div>
 
+<ol class="allocation-stepper" aria-label="Allocation workflow">
+    <li class="@(Model.IsPublished ? "is-complete" : previewReady ? "is-complete" : "is-current")"><span>1</span><strong>Run preview</strong></li>
+    <li class="@(Model.IsPublished ? "is-complete" : previewReady ? "is-current" : "is-upcoming")"><span>2</span><strong>Review results</strong></li>
+    <li class="@(Model.IsPublished ? "is-complete" : "is-upcoming")"><span>3</span><strong>Publish</strong></li>
+</ol>
+
 <div asp-validation-summary="All" class="text-danger mb-3" role="alert"></div>
 @if (Model.IsPublished)
 {
     <div class="alert alert-success" role="status">
-        <span class="badge bg-success">Published</span>
+        <span class="status-badge status-approved">Published</span>
         Published @Model.PublishedUtc?.ToLocalTime().ToString("g")
     </div>
 }

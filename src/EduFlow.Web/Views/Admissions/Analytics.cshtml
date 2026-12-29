@@ -1,7 +1,10 @@
 @using EduFlow.Application.Allocation
 @using EduFlow.Application.Domain
+@using System.Globalization
 @model EduFlow.Application.Services.AdmissionsAnalyticsDto
 @functions {
+    private static string FunnelLabel(AdmissionStatus status) => status == AdmissionStatus.UnderReview ? "Under review" : status.ToString();
+
     private string BarClass(int value, int maximum)
     {
         if (maximum <= 0 || value <= 0)
@@ -17,6 +20,21 @@
 @{
     ViewData["Title"] = "Admissions analytics";
     var maxFunnelCount = Model.ApplicationFunnel.Count == 0 ? 0 : Model.ApplicationFunnel.Max(item => item.Count);
+    var categorySeatTotal = Model.Categories.Sum(item => item.Seats);
+    var donutCircumference = 276.46d;
+    var donutSegments = new List<(ApplicantCategory Category, int Swatch, string DashArray, string DashOffset)>();
+    var donutOffset = 0d;
+    for (var index = 0; index < Model.Categories.Count; index++)
+    {
+        var item = Model.Categories[index];
+        var segment = categorySeatTotal == 0 ? 0 : donutCircumference * item.Seats / categorySeatTotal;
+        donutSegments.Add((
+            item.Category,
+            index % 8 + 1,
+            $"{segment.ToString("0.##", CultureInfo.InvariantCulture)} {(donutCircumference - segment).ToString("0.##", CultureInfo.InvariantCulture)}",
+            (-donutOffset).ToString("0.##", CultureInfo.InvariantCulture)));
+        donutOffset += segment;
+    }
 }
 
 <div class="page-heading d-flex flex-wrap justify-content-between align-items-end gap-3">
@@ -30,30 +48,30 @@
 
 <section aria-labelledby="analytics-summary" class="mb-4">
     <h2 id="analytics-summary" class="visually-hidden">Analytics summary</h2>
-    <div class="row g-3">
-        <div class="col-6 col-xl-3"><div class="card dashboard-stat-card h-100"><div class="card-body"><p class="stat-label">Applications</p><p class="stat-value">@Model.Totals.TotalApplications</p><p class="stat-caption">All statuses</p></div></div></div>
-        <div class="col-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-approved h-100"><div class="card-body"><p class="stat-label">Allocated</p><p class="stat-value">@Model.Totals.Allocated</p><p class="stat-caption">Current seat allocations</p></div></div></div>
-        <div class="col-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-submitted h-100"><div class="card-body"><p class="stat-label">Pending offers</p><p class="stat-value">@Model.Totals.PendingOffers</p><p class="stat-caption">Awaiting student response</p></div></div></div>
-        <div class="col-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-courses h-100"><div class="card-body"><p class="stat-label">Vacant seats</p><p class="stat-value">@Model.Totals.VacantSeats</p><p class="stat-caption">Published course capacity</p></div></div></div>
+    <div class="row g-3 analytics-kpi-grid">
+        <div class="col-12 col-md-6 col-xl-3"><div class="card dashboard-stat-card h-100"><div class="card-body"><p class="stat-label">Applications</p><p class="stat-value">@Model.Totals.TotalApplications</p><p class="stat-caption">All statuses</p></div></div></div>
+        <div class="col-12 col-md-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-approved h-100"><div class="card-body"><p class="stat-label">Allocated</p><p class="stat-value">@Model.Totals.Allocated</p><p class="stat-caption">Current seat allocations</p></div></div></div>
+        <div class="col-12 col-md-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-submitted h-100"><div class="card-body"><p class="stat-label">Pending offers</p><p class="stat-value">@Model.Totals.PendingOffers</p><p class="stat-caption">Awaiting student response</p></div></div></div>
+        <div class="col-12 col-md-6 col-xl-3"><div class="card dashboard-stat-card dashboard-stat-courses h-100"><div class="card-body"><p class="stat-label">Vacant seats</p><p class="stat-value">@Model.Totals.VacantSeats</p><p class="stat-caption">Published course capacity</p></div></div></div>
     </div>
 </section>
 
 <section class="row g-4 mb-4">
     <div class="col-12 col-lg-5">
-        <div class="card h-100">
+        <div class="card analytics-funnel-card">
             <div class="card-header p-4"><p class="eyebrow mb-2">Funnel</p><h2 class="h4 mb-0">Application status</h2></div>
             <div class="card-body p-4">
                 @if (Model.ApplicationFunnel.All(item => item.Count == 0))
                 {
-                    <div class="empty-state"><h3 class="h5">No application data yet.</h3><p class="mb-0">Status counts will appear after applications are saved.</p></div>
+                    <div class="empty-state analytics-empty-state"><svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><path d="M8 10h32v28H8zM14 18h20M14 25h14M14 32h9" /></svg><h3 class="h5">No application data yet.</h3><p class="mb-0">Status counts will appear after applications are saved.</p></div>
                 }
                 else
                 {
                     foreach (var item in Model.ApplicationFunnel)
                     {
                         <div class="analytics-row">
-                            <div class="d-flex justify-content-between"><span>@item.Status</span><strong>@item.Count</strong></div>
-                            <div class="analytics-bar" role="img" aria-label="@item.Status: @item.Count applications"><div class="analytics-bar-fill @BarClass(item.Count, maxFunnelCount)"></div></div>
+                            <div class="d-flex justify-content-between"><span>@FunnelLabel(item.Status)</span><strong>@item.Count</strong></div>
+                            <div class="analytics-bar" role="img" aria-label="@FunnelLabel(item.Status): @item.Count applications"><div class="analytics-bar-fill @BarClass(item.Count, maxFunnelCount)"></div></div>
                         </div>
                     }
                 }
@@ -66,10 +84,31 @@
             <div class="card-body p-0">
                 @if (Model.Categories.All(item => item.Seats == 0 && item.Allocated == 0))
                 {
-                    <div class="p-4 empty-state"><h3 class="h5">No published allocation data yet.</h3><p class="mb-0">Category capacity will appear after a course is published.</p></div>
+                    <div class="p-4 empty-state analytics-empty-state"><svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><path d="M8 12h32v24H8zM14 20h12M14 27h20" /></svg><h3 class="h5">No published allocation data yet.</h3><p class="mb-0">Category capacity will appear after a course is published.</p></div>
                 }
                 else
                 {
+                    <div class="analytics-donut-layout">
+                        <div class="analytics-donut-wrap">
+                            <svg class="analytics-donut" viewBox="0 0 120 120" role="img" aria-label="Category mix by published seats">
+                                <circle class="analytics-donut-track" cx="60" cy="60" r="44" fill="none" stroke-width="12" />
+                                @foreach (var segment in donutSegments)
+                                {
+                                    <circle class="analytics-donut-segment analytics-category-swatch-@segment.Swatch" cx="60" cy="60" r="44" fill="none" stroke-width="12" stroke-dasharray="@segment.DashArray" stroke-dashoffset="@segment.DashOffset" transform="rotate(-90 60 60)" />
+                                }
+                                <text class="analytics-donut-total" x="60" y="57" text-anchor="middle">@categorySeatTotal</text>
+                                <text class="analytics-donut-label" x="60" y="73" text-anchor="middle">seats</text>
+                            </svg>
+                        </div>
+                        <div class="analytics-donut-legend">
+                            @for (var index = 0; index < Model.Categories.Count; index++)
+                            {
+                                var item = Model.Categories[index];
+                                var percentage = categorySeatTotal == 0 ? 0 : (int)Math.Round(item.Seats * 100d / categorySeatTotal);
+                                <div class="analytics-legend-item"><span class="analytics-legend-dot analytics-category-swatch-@(index % 8 + 1)" aria-hidden="true"></span><span>@item.Category</span><strong>@item.Seats</strong><small>@percentage%</small></div>
+                            }
+                        </div>
+                    </div>
                     <div class="table-responsive analytics-table-wrap">
                         <table class="table align-middle">
                             <thead><tr><th>Category</th><th>Seats</th><th>Allocated</th><th>Accepted</th><th>Fill</th></tr></thead>
@@ -91,7 +130,7 @@
     <div class="card-header p-4"><p class="eyebrow mb-2">Course performance</p><h2 class="h4 mb-0">Seats and offer outcomes</h2></div>
     @if (Model.Courses.Count == 0)
     {
-        <div class="card-body p-4 empty-state"><h3 class="h5">No courses yet.</h3><p class="mb-0">Course analytics will appear after courses are created.</p></div>
+        <div class="card-body p-4 empty-state analytics-empty-state"><svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><path d="M8 10h32v28H8zM14 18h20M14 25h14M14 32h9" /></svg><h3 class="h5">No courses yet.</h3><p class="mb-0">Course analytics will appear after courses are created.</p></div>
     }
     else
     {
@@ -109,11 +148,11 @@
                         <td>
                             @if (course.Published)
                             {
-                                <span class="badge bg-success">Published</span>
+                                <span class="status-badge status-approved">Published</span>
                             }
                             else
                             {
-                                <span class="badge bg-secondary">Not published</span>
+                                <span class="status-badge status-draft">Not published</span>
                             }
                         </td>
                     </tr>

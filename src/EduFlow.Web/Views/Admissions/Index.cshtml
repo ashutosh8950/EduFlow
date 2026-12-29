@@ -6,7 +6,7 @@
     var lastResult = Math.Min(Model.Page * Model.PageSize, Model.TotalCount);
 }
 
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+<div class="page-heading d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
         <p class="eyebrow mb-2">Admissions workspace</p>
         <h1 class="mb-1">Application queue</h1>
@@ -25,7 +25,7 @@
             <div class="col-6 col-lg-2">
                 <label class="form-label" for="status">Status</label>
                 <select class="form-select" id="status" name="status">
-                    <option value="">All statuses</option>
+                    <option value="">@(User.IsInRole("Administrator") ? "All statuses" : "All reviewable statuses")</option>
                     @foreach (var status in Enum.GetValues<AdmissionStatus>())
                     {
                         <option value="@status" selected="@(Model.Status == status ? "selected" : null)">@status</option>
@@ -50,7 +50,7 @@
                 <label class="form-label" for="submittedTo">To</label>
                 <input class="form-control" type="date" id="submittedTo" name="submittedTo" value="@(Model.SubmittedTo?.ToString("yyyy-MM-dd"))" />
             </div>
-            <div class="col-6 col-lg-1">
+            <div class="col-6 col-lg-1 admissions-page-size-field">
                 <label class="form-label" for="pageSize">Page size</label>
                 <select class="form-select" id="pageSize" name="pageSize">
                     @foreach (var size in Model.AllowedPageSizes)
@@ -61,7 +61,7 @@
             </div>
             <div class="col-12 col-lg-4">
                 <label class="form-label" for="sortBy">Sort by</label>
-                <div class="input-group">
+                <div class="sort-controls">
                     <select class="form-select" id="sortBy" name="sortBy">
                         <option value="submissionDate" selected="@(Model.SortBy == "submissionDate" ? "selected" : null)">Submission date</option>
                         <option value="reference" selected="@(Model.SortBy == "reference" ? "selected" : null)">Application reference</option>
@@ -86,7 +86,7 @@
 
 @if (Model.TotalCount == 0)
 {
-    <div class="alert alert-info">No applications match the selected filters.</div>
+    <div class="empty-state admin-empty-state"><svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><path d="M8 10h32v28H8zM14 18h20M14 25h14M14 32h9" /></svg><p>No applications match the selected filters.</p></div>
 }
 else
 {
