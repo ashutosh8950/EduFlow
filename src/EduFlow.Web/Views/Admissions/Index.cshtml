@@ -22,7 +22,7 @@
                 <label class="form-label" for="search">Search</label>
                 <input class="form-control" id="search" name="search" value="@Model.Search" placeholder="Reference, student, email or course" />
             </div>
-            <div class="col-6 col-lg-2">
+            <div class="col-12 col-lg-2 admissions-status-field">
                 <label class="form-label" for="status">Status</label>
                 <select class="form-select" id="status" name="status">
                     <option value="">@(User.IsInRole("Administrator") ? "All statuses" : "All reviewable statuses")</option>

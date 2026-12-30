@@ -1,7 +1,12 @@
 @model EduFlow.Web.Models.ReviewApplicationDetailsViewModel
 @{ ViewData["Title"] = "Review application"; }
 <h1>@Model.Reference</h1><p><strong>@Model.CourseCode — @Model.CourseName</strong></p><p>Status: <span class="status-badge status-@Model.Status.ToString().ToLowerInvariant()">@Model.Status</span></p><h2>Personal statement</h2><p class="white-space-pre-line">@(Model.PersonalStatement ?? "No statement supplied.")</p>
-<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+@await Html.PartialAsync("_ValidationSummary", new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
+{
+    ["ValidationSummaryMode"] = "All",
+    ["ValidationSummaryClass"] = "text-danger",
+    ["ValidationSummaryRole"] = "alert"
+})
 @if (Model.CanReview)
 {
 	<a class="btn btn-primary" asp-action="Review" asp-route-id="@Model.ApplicationId">Review application</a>

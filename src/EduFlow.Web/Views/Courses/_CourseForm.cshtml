@@ -1,7 +1,12 @@
 @model CourseFormViewModel
 <form asp-action="@ViewData["FormAction"]" asp-route-id="@ViewData["CourseId"]" method="post">
     @Html.AntiForgeryToken()
-    <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+    @await Html.PartialAsync("_ValidationSummary", new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
+    {
+        ["ValidationSummaryMode"] = "ModelOnly",
+        ["ValidationSummaryClass"] = "text-danger",
+        ["ValidationSummaryRole"] = "alert"
+    })
     <div class="mb-3">
         <label asp-for="Code" class="form-label"></label>
         <input asp-for="Code" class="form-control" maxlength="20" autocomplete="off" />

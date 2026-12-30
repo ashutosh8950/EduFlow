@@ -1,0 +1,38 @@
+@using System
+@using System.Linq
+@{
+    var mode = ViewData["ValidationSummaryMode"] as string ?? "ModelOnly";
+    var cssClass = ViewData["ValidationSummaryClass"] as string ?? "text-danger";
+    var role = ViewData["ValidationSummaryRole"] as string;
+    var includeAll = string.Equals(mode, "All", StringComparison.OrdinalIgnoreCase);
+    var messages = ViewContext.ViewData.ModelState
+        .Where(entry => includeAll || string.IsNullOrEmpty(entry.Key))
+        .SelectMany(entry => entry.Value?.Errors ?? [])
+        .Select(error => error.ErrorMessage)
+        .Where(message => !string.IsNullOrEmpty(message))
+        .ToList();
+    var stateClass = messages.Count == 0 ? "validation-summary-valid" : "validation-summary-errors";
+}
+
+@if (string.IsNullOrEmpty(role))
+{
+    <div class="@cssClass @stateClass" data-valmsg-summary="true">
+        <ul>
+        @foreach (var message in messages)
+        {
+            <li>@message</li>
+        }
+        </ul>
+    </div>
+}
+else
+{
+    <div class="@cssClass @stateClass" data-valmsg-summary="true" role="@role">
+        <ul>
+        @foreach (var message in messages)
+        {
+            <li>@message</li>
+        }
+        </ul>
+    </div>
+}

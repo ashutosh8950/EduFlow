@@ -9,7 +9,11 @@
     <input asp-for="CourseCode" type="hidden" />
     <input asp-for="CourseName" type="hidden" />
     <input asp-for="RowVersion" type="hidden" />
-    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+    @await Html.PartialAsync("_ValidationSummary", new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
+    {
+        ["ValidationSummaryMode"] = "ModelOnly",
+        ["ValidationSummaryClass"] = "text-danger"
+    })
     <div class="mb-3">
         <label asp-for="PersonalStatement" class="form-label"></label>
         <textarea asp-for="PersonalStatement" class="form-control" rows="8"></textarea>

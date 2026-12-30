@@ -32,6 +32,21 @@ public sealed class PrivacyPageTests(SecurityWebApplicationFactory factory)
         Assert.Contains("href=\"/Home/Privacy\"", content);
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/Account/Login")]
+    [InlineData("/Account/Register")]
+    [InlineData("/Account/ForgotPassword")]
+    [InlineData("/Home/Privacy")]
+    public async Task AnonymousPagesDoNotRenderInlineStylesOrStyleElements(string path)
+    {
+        using var client = factory.CreateClient();
+        var content = await client.GetStringAsync(path);
+
+        Assert.DoesNotContain(" style=\"", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<style", content, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void TestHostUsesInMemoryDatabase()
     {

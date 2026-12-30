@@ -251,6 +251,7 @@ p, label, .form-text { color: var(--text-secondary); }
 .dropdown-menu { background: var(--ef-surface); border-color: var(--ef-border-strong); box-shadow: 0 18px 44px rgba(0, 0, 0, .3); }
 .dropdown-item { color: var(--ef-text); }
 .dropdown-item:hover, .dropdown-item:focus { color: var(--ef-primary); background: var(--ef-primary-soft); }
+.validation-summary-valid { display: none; }
 .validation-summary-errors, .field-validation-error { color: var(--ef-danger); }
 .field-validation-valid { color: var(--ef-success); }
 
@@ -312,11 +313,12 @@ p, label, .form-text { color: var(--text-secondary); }
 .auth-pitch p:last-child { color: var(--text-secondary); font-size: 1rem; }
 .admissions-date-field { min-width: 10.5rem; }
 .admissions-date-field .form-control { min-width: 10.5rem; }
+.admissions-status-field { min-width: 14rem; }
 .admissions-page-size-field { min-width: 7rem; }
 .admissions-page-size-field { padding-left: calc(var(--bs-gutter-x, .75rem) + var(--space-2)); }
 .sort-controls { display: flex; gap: var(--space-2); }
 .sort-controls > .form-select { min-width: 0; }
-.student-timeline-card { max-width: 760px; }
+.student-timeline-card { max-width: none; }
 .student-timeline { position: relative; display: grid; gap: var(--space-4); margin: var(--space-6) 0 0; padding: 0; list-style: none; }
 .student-timeline::before { position: absolute; top: .55rem; bottom: .55rem; left: .65rem; width: 1px; content: ""; background: linear-gradient(var(--accent-magenta), var(--accent-purple), var(--border)); }
 .student-timeline li { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-3); min-height: 1.5rem; color: var(--text-muted); }
@@ -387,12 +389,38 @@ p, label, .form-text { color: var(--text-secondary); }
   .app-navbar { min-height: 64px; }
   .navbar-nav { align-items: stretch; }
   .navbar .nav-link-cta { margin: .25rem 0; text-align: center; }
+  .navbar .nav-link, .navbar .btn { min-height: 40px; display: flex; align-items: center; }
+  .btn { min-height: 40px; }
   .card-body { padding: 1.15rem; }
   .table { min-width: 620px; }
   .auth-shell { display: block; min-height: 0; padding-top: 1rem; }
   .auth-pitch { max-width: 440px; margin: 0 auto var(--space-6); }
   .auth-pitch h2 { font-size: 2rem; }
   .auth-card { max-width: 440px; margin: 0 auto; }
+  .page-heading > .btn { width: 100%; }
+  .admissions-status-field, .admissions-date-field, .admissions-page-size-field { min-width: 0; width: 100%; }
+  .admissions-page-size-field { padding-left: var(--bs-gutter-x, .75rem); }
+  .sort-controls { flex-wrap: wrap; }
+  .sort-controls > .form-select { width: 100%; }
+  .analytics-table-wrap > .table { min-width: 420px; }
+  .analytics-outcomes-wrap > .table { min-width: 640px; }
+  .analytics-table-wrap .table th,
+  .analytics-table-wrap .table td,
+  .analytics-outcomes-wrap .table th,
+  .analytics-outcomes-wrap .table td { overflow-wrap: normal; }
+  .analytics-table-wrap .table th,
+  .analytics-outcomes-wrap .table th { white-space: nowrap; }
+  .analytics-table-wrap .table td:not(:first-child),
+  .analytics-outcomes-wrap .table td:not(:first-child),
+  .analytics-outcomes-wrap .table tfoot th { white-space: nowrap; }
+  .analytics-outcomes-wrap .table th:first-child { min-width: 12rem; white-space: nowrap; overflow-wrap: normal; }
+  .analytics-outcomes-wrap .table td:first-child { min-width: 12rem; white-space: normal; overflow-wrap: break-word; }
+  .allocation-preview-table-wrap > .table { min-width: 680px; }
+  .allocation-preview-table-wrap .table th,
+  .allocation-preview-table-wrap .table td { overflow-wrap: normal; }
+  .allocation-preview-table-wrap .table th { white-space: nowrap; }
+  .allocation-preview-table-wrap .table td:not(:nth-child(2)) { white-space: nowrap; }
+  .allocation-preview-table-wrap .table td:nth-child(2) { min-width: 10rem; white-space: normal; overflow-wrap: break-word; }
   .analytics-donut-layout { grid-template-columns: 1fr; padding: var(--space-5) var(--space-4); }
   .analytics-donut { width: 10rem; }
   .allocation-stepper { grid-template-columns: 1fr; justify-items: start; gap: var(--space-3); padding-left: var(--space-4); }
@@ -401,6 +429,8 @@ p, label, .form-text { color: var(--text-secondary); }
   .allocation-stepper li > span { grid-column: 1; grid-row: 1; }
   .allocation-stepper li strong { grid-column: 2; grid-row: 1; align-self: center; }
 }
+
+.table td, .table th { overflow-wrap: anywhere; }
 
 @media (max-width: 767.98px) {
   .pipeline-nodes { display: block; padding-left: var(--space-6); }

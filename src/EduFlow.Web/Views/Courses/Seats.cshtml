@@ -18,7 +18,12 @@
     <div class="alert alert-warning" role="status">This seat plan is locked because an allocation has already been published.</div>
 }
 
-<div asp-validation-summary="ModelOnly" class="text-danger mb-3" role="alert"></div>
+@await Html.PartialAsync("_ValidationSummary", new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
+{
+    ["ValidationSummaryMode"] = "ModelOnly",
+    ["ValidationSummaryClass"] = "text-danger mb-3",
+    ["ValidationSummaryRole"] = "alert"
+})
 <form asp-action="Seats" asp-route-id="@Model.CourseId" method="post" data-seat-plan>
     @Html.AntiForgeryToken()
     @if (!Model.IsLocked)

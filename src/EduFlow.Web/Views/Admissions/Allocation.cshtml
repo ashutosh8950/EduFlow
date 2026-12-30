@@ -17,12 +17,17 @@
 </div>
 
 <ol class="allocation-stepper" aria-label="Allocation workflow">
-    <li class="@(Model.IsPublished ? "is-complete" : previewReady ? "is-complete" : "is-current")"><span>1</span><strong>Run preview</strong></li>
-    <li class="@(Model.IsPublished ? "is-complete" : previewReady ? "is-current" : "is-upcoming")"><span>2</span><strong>Review results</strong></li>
-    <li class="@(Model.IsPublished ? "is-complete" : "is-upcoming")"><span>3</span><strong>Publish</strong></li>
+    <li class="@(Model.IsPublished ? "is-complete" : previewReady ? "is-complete" : "is-current")"><span>@(Model.IsPublished || previewReady ? "✓" : "1")</span><strong>Run preview</strong></li>
+    <li class="@(Model.IsPublished ? "is-complete" : previewReady ? "is-current" : "is-upcoming")"><span>@(Model.IsPublished ? "✓" : "2")</span><strong>Review results</strong></li>
+    <li class="@(Model.IsPublished ? "is-complete" : "is-upcoming")"><span>@(Model.IsPublished ? "✓" : "3")</span><strong>Publish</strong></li>
 </ol>
 
-<div asp-validation-summary="All" class="text-danger mb-3" role="alert"></div>
+@await Html.PartialAsync("_ValidationSummary", new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData)
+{
+    ["ValidationSummaryMode"] = "All",
+    ["ValidationSummaryClass"] = "text-danger mb-3",
+    ["ValidationSummaryRole"] = "alert"
+})
 @if (Model.IsPublished)
 {
     <div class="alert alert-success" role="status">
@@ -70,7 +75,7 @@
         </div>
     </div>
 
-    <div class="table-responsive mb-4">
+    <div class="table-responsive mb-4 allocation-preview-table-wrap">
         <table class="table align-middle">
             <thead><tr><th scope="col">Application</th><th scope="col">Student</th><th scope="col">Category</th><th scope="col">Merit rank</th><th scope="col">Outcome</th><th scope="col">Pool / waitlist</th></tr></thead>
             <tbody>

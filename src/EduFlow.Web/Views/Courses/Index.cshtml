@@ -13,7 +13,8 @@
 
 @if (Model.Count == 0)
 {
-    <div class="border rounded p-4 text-center">
+    <div class="empty-state admin-empty-state">
+        <svg aria-hidden="true" viewBox="0 0 48 48" focusable="false"><path d="M8 10h32v28H8zM14 18h20M14 25h14M14 32h9" /></svg>
         <h2 class="h5">No courses yet</h2>
         <p class="text-secondary">Create the first course to make it available for students.</p>
         <a asp-action="Create" class="btn btn-primary">Create course</a>
