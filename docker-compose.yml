@@ -1,0 +1,77 @@
+services:
+  certgen:
+    image: alpine:3.20
+    container_name: eduflow-certgen
+    user: "0:0"
+    volumes:
+      - eduflow-certs:/certs
+      - ./docker/certs/generate.sh:/usr/local/bin/generate-eduflow-certs.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/generate-eduflow-certs.sh"]
+    restart: "no"
+
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: eduflow-db
+    depends_on:
+      certgen:
+        condition: service_completed_successfully
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD must be set}"
+    volumes:
+      - eduflow-db-data:/var/opt/mssql
+      - eduflow-certs:/var/opt/mssql/certs:ro
+      - ./docker/mssql/mssql.conf:/var/opt/mssql/mssql.conf:ro
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -b -Q \"SELECT 1\""]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: eduflow-web
+    depends_on:
+      certgen:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Production}"
+      ASPNETCORE_HTTP_PORTS: "8080"
+      SSL_CERT_FILE: "/etc/eduflow/certs/ca.crt"
+      ConnectionStrings__DefaultConnection: "Server=db,1433;Database=EduFlow;User Id=sa;Password=${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD must be set};Encrypt=True;TrustServerCertificate=False;MultipleActiveResultSets=True"
+      Database__ApplyMigrationsOnStartup: "${DATABASE_APPLY_MIGRATIONS_ON_STARTUP:-true}"
+      BootstrapAccounts__RunOnce: "${BOOTSTRAP_ACCOUNTS_RUN_ONCE:-false}"
+      AdminBootstrap__Email: "${ADMIN_BOOTSTRAP_EMAIL:-}"
+      AdminBootstrap__Password: "${ADMIN_BOOTSTRAP_PASSWORD:-}"
+      AdmissionsOfficerBootstrap__Email: "${ADMISSIONS_OFFICER_BOOTSTRAP_EMAIL:-}"
+      AdmissionsOfficerBootstrap__Password: "${ADMISSIONS_OFFICER_BOOTSTRAP_PASSWORD:-}"
+      Email__Provider: "${EMAIL_PROVIDER:-File}"
+      Email__Smtp__Host: "${EMAIL_SMTP_HOST:-}"
+      Email__Smtp__Port: "${EMAIL_SMTP_PORT:-587}"
+      Email__Smtp__UseStartTls: "${EMAIL_SMTP_USE_STARTTLS:-true}"
+      Email__Smtp__Username: "${EMAIL_SMTP_USERNAME:-}"
+      Email__Smtp__Password: "${EMAIL_SMTP_PASSWORD:-}"
+      Email__Smtp__FromAddress: "${EMAIL_SMTP_FROM_ADDRESS:-}"
+      Email__Smtp__FromName: "${EMAIL_SMTP_FROM_NAME:-EduFlow}"
+      Security__ForwardedHeaders__Enabled: "${SECURITY_FORWARDED_HEADERS_ENABLED:-false}"
+    volumes:
+      - eduflow-dp-keys:/home/app/.aspnet/DataProtection-Keys
+      - eduflow-email-data:/app/App_Data
+      - eduflow-certs:/etc/eduflow/certs:ro
+    mem_limit: 512m
+    ports:
+      - "${EDUFLOW_HTTP_PORT:-8081}:8080"
+    restart: unless-stopped
+
+volumes:
+  eduflow-certs:
+  eduflow-db-data:
+  eduflow-dp-keys:
+  eduflow-email-data:

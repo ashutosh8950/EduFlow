@@ -74,7 +74,7 @@ public sealed class AdmissionsAnalyticsTests
         Assert.Equal(1, funnel[AdmissionStatus.Rejected]);
         Assert.Equal(1, funnel[AdmissionStatus.Withdrawn]);
 
-        var course = Assert.Single(result.Courses.Where(item => item.CourseCode == "PUB101"));
+        var course = Assert.Single(result.Courses, item => item.CourseCode == "PUB101");
         Assert.Equal(10, course.TotalSeats);
         Assert.Equal(8, course.VacantSeats);
         Assert.True(course.Published);

@@ -3,7 +3,7 @@ namespace EduFlow.Web.Middleware;
 public sealed class SecurityHeadersMiddleware(RequestDelegate next, IConfiguration configuration)
 {
     public const string ContentSecurityPolicy =
-        "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+        "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     private readonly string? contentSecurityPolicyHeader = ResolveContentSecurityPolicyHeader(
         configuration["Security:Csp:Mode"]);

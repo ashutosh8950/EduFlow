@@ -3,17 +3,21 @@ using System.Net;
 using System.Threading.RateLimiting;
 using EduFlow.Application.Domain;
 using EduFlow.Infrastructure;
+using EduFlow.Infrastructure.Persistence;
 using EduFlow.Web.Identity;
 using EduFlow.Web.Middleware;
 using EduFlow.Web.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 var forwardedHeadersEnabled = builder.Configuration.GetValue<bool>("Security:ForwardedHeaders:Enabled");
 var forwardedHeaderLimit = Math.Max(1, builder.Configuration.GetValue("Security:ForwardedHeaders:ForwardLimit", 1));
 var knownProxies = builder.Configuration.GetSection("Security:ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+var httpsPortConfigured = !string.IsNullOrWhiteSpace(builder.Configuration["ASPNETCORE_HTTPS_PORT"])
+    || !string.IsNullOrWhiteSpace(builder.Configuration["ASPNETCORE_HTTPS_PORTS"]);
 
 if (forwardedHeadersEnabled)
 {
@@ -111,6 +115,12 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 var bootstrapAccountsOnce = builder.Configuration.GetValue<bool>("BootstrapAccounts:RunOnce");
+var applyMigrationsOnStartup = builder.Configuration.GetValue("Database:ApplyMigrationsOnStartup", false);
+
+if (applyMigrationsOnStartup)
+{
+    await ApplyMigrationsAsync(app.Services, app.Logger);
+}
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
@@ -144,7 +154,10 @@ if (app.Environment.IsProduction())
 }
 
 app.UseMiddleware<SecurityHeadersMiddleware>();
-app.UseHttpsRedirection();
+if (!app.Environment.IsProduction() || httpsPortConfigured)
+{
+    app.UseHttpsRedirection();
+}
 app.UseRouting();
 if (rateLimitingEnabled)
 {
@@ -155,6 +168,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapStaticAssets().WithMetadata(new StaticAssetRateLimitExemptMetadata());
+app.MapGet("/healthz", () => Results.Text("Healthy", "text/plain"))
+    .DisableRateLimiting();
 app.MapControllers();
 app.MapControllerRoute(
         name: "default",
@@ -174,6 +189,30 @@ static string GetClientIpPartitionKey(HttpContext context)
     return remoteIpAddress.IsIPv4MappedToIPv6
         ? remoteIpAddress.MapToIPv4().ToString()
         : remoteIpAddress.ToString();
+}
+
+static async Task ApplyMigrationsAsync(IServiceProvider services, ILogger logger)
+{
+    const int maxAttempts = 5;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++)
+    {
+        try
+        {
+            await using var scope = services.CreateAsyncScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await dbContext.Database.MigrateAsync();
+            logger.LogInformation("Database migrations applied successfully.");
+            return;
+        }
+        catch (Exception) when (attempt < maxAttempts)
+        {
+            logger.LogWarning("Database migration attempt {Attempt} of {MaxAttempts} failed; retrying.", attempt, maxAttempts);
+            await Task.Delay(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    logger.LogError("Database migrations could not be applied after {MaxAttempts} attempts.", maxAttempts);
+    throw new InvalidOperationException("Database migrations could not be applied at startup.");
 }
 
 public partial class Program;

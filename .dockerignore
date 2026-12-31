@@ -1,0 +1,14 @@
+**/bin/
+**/obj/
+.git/
+.github/
+docs/
+tests/
+.vs/
+.vscode/
+**/appsettings.Development.json
+**/App_Data/
+.env
+.env.*
+*.md
+TestResults/

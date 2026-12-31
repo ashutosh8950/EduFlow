@@ -9,8 +9,12 @@ TestResults/
 *.cache
 .env
 .env.*
+!.env.example
 appsettings.Development.json
 secrets.json
 App_Data/
+docker/certs/*.crt
+docker/certs/*.csr
+docker/certs/*.key
 
 **/*-obj/
