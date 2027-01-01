@@ -103,7 +103,7 @@ else
                     <td>@application.Reference</td>
                     <td><div>@application.StudentName</div><small class="text-muted">@application.StudentEmail</small></td>
                     <td>@application.CourseCode — @application.CourseName</td>
-                    <td>@(application.SubmittedUtc?.ToLocalTime().ToString("g") ?? "Not submitted")</td>
+                    <td>@(application.SubmittedUtc is { } submittedUtc ? $"{submittedUtc:g} UTC" : "Not submitted")</td>
                     <td><span class="status-badge status-@application.Status.ToString().ToLowerInvariant()">@application.Status</span></td>
                     <td><a class="btn btn-sm btn-outline-primary" asp-action="Details" asp-route-id="@application.ApplicationId">Open</a></td>
                 </tr>

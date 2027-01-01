@@ -29,8 +29,8 @@
     var ringLabel = !showOfferRing
         ? "No offer deadline"
         : remaining <= TimeSpan.Zero
-            ? $"Offer expired on {offerDeadline!.Value.ToLocalTime():MMMM d, yyyy}"
-            : $"{daysLeft} days left until {offerDeadline!.Value.ToLocalTime():MMMM d, yyyy}";
+            ? $"Offer expired on {offerDeadline!.Value:MMMM d, yyyy} UTC"
+            : $"{daysLeft} days left until {offerDeadline!.Value:MMMM d, yyyy} UTC";
 }
 
 <div class="page-heading">
@@ -95,7 +95,7 @@ else if (Model.Allocation is not null)
                         <dt class="col-sm-4">Category waitlist rank</dt><dd class="col-sm-8">@Model.Allocation.CategoryWaitlistRank</dd>
                     }
                 }
-                <dt class="col-sm-4">Offer deadline</dt><dd class="col-sm-8">@(Model.Allocation.OfferDeadlineUtc?.ToLocalTime().ToString("g") ?? "—")</dd>
+                <dt class="col-sm-4">Offer deadline</dt><dd class="col-sm-8">@(Model.Allocation.OfferDeadlineUtc is { } offerDeadlineUtc ? $"{offerDeadlineUtc:g} UTC" : "—")</dd>
                 <dt class="col-sm-4">Offer response</dt><dd class="col-sm-8">@(Model.Allocation.OfferResponse?.ToString() ?? "—")</dd>
             </dl>
         </div>

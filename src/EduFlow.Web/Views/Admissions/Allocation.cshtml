@@ -32,7 +32,7 @@
 {
     <div class="alert alert-success" role="status">
         <span class="status-badge status-approved">Published</span>
-        Published @Model.PublishedUtc?.ToLocalTime().ToString("g")
+        Published @(Model.PublishedUtc is { } publishedUtc ? $"{publishedUtc:g} UTC" : string.Empty)
     </div>
 }
 @if (!string.IsNullOrWhiteSpace(Model.Error))

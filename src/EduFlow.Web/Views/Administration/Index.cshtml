@@ -118,7 +118,7 @@
                             <td>@application.StudentName</td>
                             <td>@application.CourseName</td>
                             <td><span class="status-badge status-@application.Status.ToString().ToLowerInvariant()">@application.Status</span></td>
-                            <td>@(application.SubmittedUtc?.ToLocalTime().ToString("g") ?? "Not submitted")</td>
+                            <td>@(application.SubmittedUtc is { } submittedUtc ? $"{submittedUtc:g} UTC" : "Not submitted")</td>
                             <td class="text-end"><a class="btn btn-sm btn-outline-primary" asp-controller="Admissions" asp-action="Details" asp-route-id="@application.ApplicationId">View</a></td>
                         </tr>
                     }

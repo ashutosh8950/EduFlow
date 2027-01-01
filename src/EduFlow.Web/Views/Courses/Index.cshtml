@@ -42,7 +42,7 @@ else
                         <td>@course.Name</td>
                         <td>@(course.DurationMonths) months</td>
                         <td><span class="badge @(course.IsActive ? "text-bg-success" : "text-bg-secondary")">@(course.IsActive ? "Active" : "Inactive")</span></td>
-                        <td>@((course.UpdatedUtc ?? course.CreatedUtc).ToString("yyyy-MM-dd"))</td>
+                        <td>@((course.UpdatedUtc ?? course.CreatedUtc).ToString("yyyy-MM-dd 'UTC'"))</td>
                         <td class="text-end text-nowrap">
                             <a asp-action="Details" asp-route-id="@course.CourseId" class="btn btn-sm btn-outline-secondary">Details</a>
                             <a asp-action="Edit" asp-route-id="@course.CourseId" class="btn btn-sm btn-outline-primary">Edit</a>

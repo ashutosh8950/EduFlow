@@ -209,6 +209,7 @@ p, label, .form-text { color: var(--text-secondary); }
 .analytics-bar-w-95 { width: 95%; }
 .analytics-bar-w-100 { width: 100%; }
 .analytics-table-wrap { border: 0; border-radius: 0; box-shadow: none; }
+.analytics-outcomes-wrap .table th { white-space: nowrap; }
 .analytics-kpi-grid .card { min-height: 8.5rem; }
 .analytics-donut-layout { display: grid; grid-template-columns: minmax(180px, .8fr) minmax(220px, 1fr); align-items: center; gap: var(--space-6); padding: var(--space-5) var(--space-6); border-bottom: 1px solid var(--border); }
 .analytics-donut-wrap { display: grid; place-items: center; }

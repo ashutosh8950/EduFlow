@@ -1,3 +1,4 @@
+@using EduFlow.Application.Domain
 @model IReadOnlyList<EduFlow.Web.Models.StudentApplicationListItemViewModel>
 @{ ViewData["Title"] = "My applications"; }
 <p class="eyebrow mb-2">Student workspace</p>
@@ -11,5 +12,5 @@
     </div>
 }
 else { <div class="table-responsive"><table class="table"><thead><tr><th scope="col">Reference</th><th scope="col">Course</th><th scope="col">Created</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody>
-@foreach (var application in Model) { <tr><td>@application.Reference</td><td>@application.CourseCode — @application.CourseName</td><td>@application.CreatedUtc.ToLocalTime().ToString("g")</td><td><span class="status-badge status-@application.Status.ToString().ToLowerInvariant()">@application.Status</span></td><td><a class="btn btn-sm btn-outline-primary" asp-action="ApplicationDetails" asp-route-id="@application.ApplicationId">View</a> <a class="btn btn-sm btn-outline-secondary" asp-action="MyAllocation" asp-route-id="@application.ApplicationId">My allocation</a></td></tr> }
+@foreach (var application in Model) { <tr><td>@application.Reference</td><td>@application.CourseCode — @application.CourseName</td><td>@application.CreatedUtc.ToString("g") UTC</td><td><span class="status-badge status-@application.Status.ToString().ToLowerInvariant()">@application.Status</span></td><td><a class="btn btn-sm btn-outline-primary" asp-action="ApplicationDetails" asp-route-id="@application.ApplicationId">View</a>@if (application.Status == AdmissionStatus.Approved) { <text> <a class="btn btn-sm btn-outline-secondary" asp-action="MyAllocation" asp-route-id="@application.ApplicationId">My allocation</a></text> }</td></tr> }
 </tbody></table></div> }
