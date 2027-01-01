@@ -45,12 +45,9 @@ EduFlow is organized as a layered application. Application contains domain model
 
 ```mermaid
 flowchart LR
-    Tests["EduFlow.Tests"] --> Web["EduFlow.Web"]
-    Tests --> Infrastructure["EduFlow.Infrastructure"]
-    Tests --> Application["EduFlow.Application"]
-    SqlTests["EduFlow.SqlServer.Tests"] --> Infrastructure
-    Web --> Infrastructure
-    Web --> Application
+    Browser["Browser"] --> Web["EduFlow.Web"]
+    Web --> Application["EduFlow.Application"]
+    Web --> Infrastructure["EduFlow.Infrastructure"]
     Infrastructure --> Application
     Infrastructure --> SQL[("SQL Server")]
 ```
@@ -164,7 +161,7 @@ There is no public staff registration page. Staff accounts come from configured 
 - User-facing timestamps are labelled UTC and are displayed without local-time conversion.
 - CSP is enforced in production.
 - Demo data is opt-in and idempotent.
-- Detailed ADRs coming soon.
+- Detailed decision records are in [docs/adr](docs/adr/README.md).
 
 ## Project structure
 
@@ -186,7 +183,6 @@ tests/
 - Document uploads.
 - Browser end-to-end tests.
 - Azure deployment with CI/CD.
-- Architecture decision records.
 
 ## Author
 
