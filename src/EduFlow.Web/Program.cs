@@ -103,6 +103,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 builder.Services.AddScoped<AdministratorInitializer>();
+builder.Services.AddScoped<DemoDataSeeder>();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdministratorOnly", policy =>
@@ -126,6 +127,9 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var administratorInitializer = scope.ServiceProvider.GetRequiredService<AdministratorInitializer>();
     await administratorInitializer.InitializeAsync(explicitlyRequested: bootstrapAccountsOnce);
+
+    var demoDataSeeder = scope.ServiceProvider.GetRequiredService<DemoDataSeeder>();
+    await demoDataSeeder.SeedAsync();
 }
 
 if (bootstrapAccountsOnce)

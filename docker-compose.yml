@@ -47,6 +47,8 @@ services:
       SSL_CERT_FILE: "/etc/eduflow/certs/ca.crt"
       ConnectionStrings__DefaultConnection: "Server=db,1433;Database=EduFlow;User Id=sa;Password=${MSSQL_SA_PASSWORD:?MSSQL_SA_PASSWORD must be set};Encrypt=True;TrustServerCertificate=False;MultipleActiveResultSets=True"
       Database__ApplyMigrationsOnStartup: "${DATABASE_APPLY_MIGRATIONS_ON_STARTUP:-true}"
+      DemoData__Seed: "${DEMO_DATA_SEED:-false}"
+      DemoData__StudentPassword: "${DEMO_DATA_STUDENT_PASSWORD:-}"
       BootstrapAccounts__RunOnce: "${BOOTSTRAP_ACCOUNTS_RUN_ONCE:-false}"
       AdminBootstrap__Email: "${ADMIN_BOOTSTRAP_EMAIL:-}"
       AdminBootstrap__Password: "${ADMIN_BOOTSTRAP_PASSWORD:-}"
