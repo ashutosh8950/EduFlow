@@ -6,7 +6,39 @@ EduFlow is an ASP.NET Core admissions workflow application for course applicatio
 
 ## Screenshots
 
-Screenshots coming soon.
+Screenshots show the Docker demo stack with fake data only (example.test addresses).
+
+**Home**
+
+<img src="docs/screenshots/home.png" alt="EduFlow home page" width="800">
+
+**Student: course catalog**
+
+<img src="docs/screenshots/student-course-catalog.png" alt="Student course catalog" width="800">
+
+**Student: my applications**
+
+<img src="docs/screenshots/student-my-applications.png" alt="Student my applications page" width="800">
+
+**Student: allocation offer with countdown**
+
+<img src="docs/screenshots/student-my-allocation.png" alt="Student allocation offer with countdown" width="800">
+
+**Student: mobile (360px)**
+
+<img src="docs/screenshots/student-my-allocation-mobile.png" alt="Student allocation page on a 360 pixel mobile screen" width="260">
+
+**Admissions officer: application queue**
+
+<img src="docs/screenshots/officer-application-queue.png" alt="Admissions officer application queue" width="800">
+
+**Admissions officer: application details**
+
+<img src="docs/screenshots/officer-application-details.png" alt="Admissions officer application details" width="800">
+
+**Administrator: analytics**
+
+<img src="docs/screenshots/admin-analytics.png" alt="Administrator admissions analytics" width="800">
 
 ## Features
 
